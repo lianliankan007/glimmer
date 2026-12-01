@@ -134,6 +134,25 @@
       margin-top: 2px;
       font-family: var(--mono);
     }
+    .saved-actions {
+      display: flex;
+      align-items: center;
+      gap: 3px;
+      flex-shrink: 0;
+    }
+    .saved-export {
+      border: 1px solid #e4e6ef;
+      background: #fafbfe;
+      color: #5c6278;
+      padding: 2px 6px;
+      border-radius: 5px;
+      font: 700 10px/1.4 var(--mono);
+    }
+    .saved-export:hover {
+      border-color: #c5c2f8;
+      background: #efedff;
+      color: var(--violet-dark);
+    }
     .saved-del {
       border: 0;
       background: transparent;
@@ -144,6 +163,11 @@
       line-height: 1;
     }
     .saved-del:hover { color: var(--red); background: #fff0f2; }
+    .saved-time {
+      font-size: 10px;
+      color: #a4a9bc;
+      margin-top: 2px;
+    }
     .drawer-empty {
       text-align: center;
       color: var(--muted);
@@ -1006,7 +1030,10 @@
           <button class="drawer-tab active" type="button" data-drawer="saved">已保存</button>
           <button class="drawer-tab" type="button" data-drawer="history">历史</button>
         </div>
-        <button class="modal-close" id="drawer-close" type="button" aria-label="关闭侧栏">×</button>
+        <div style="display:flex;align-items:center;gap:4px;">
+          <button class="tool-chip" id="clear-history-btn" type="button" title="清空发送历史" hidden>清空</button>
+          <button class="modal-close" id="drawer-close" type="button" aria-label="关闭侧栏">×</button>
+        </div>
       </div>
       <div class="drawer-list" id="drawer-list"></div>
     </aside>
@@ -1036,6 +1063,7 @@
 
         <button class="btn-sm primary" id="send-btn" type="button" title="发送请求 (Ctrl+Enter)">发送</button>
         <button class="btn-sm" id="import-curl-btn" type="button" title="导入 Bash 或 Windows CMD cURL">导入 cURL</button>
+        <button class="btn-sm" id="export-curl-btn" type="button" title="导出当前请求为 cURL (Bash / Windows CMD)">导出 cURL</button>
         <button class="btn-sm" id="save-btn" type="button" title="保存到本地接口列表">保存</button>
       </header>
 
@@ -1365,6 +1393,14 @@
 
             <!-- 实际请求 -->
             <div class="res-panel" data-res-panel="actual" hidden>
+              <div class="res-subbar">
+                <span style="font-size:12px;color:var(--muted);">实际发出的请求快照</span>
+                <div class="res-actions">
+                  <button class="tool-chip" type="button" id="actual-copy-bash">复制 cURL (Bash)</button>
+                  <button class="tool-chip" type="button" id="actual-copy-cmd">复制 cURL (CMD)</button>
+                  <button class="tool-chip" type="button" id="actual-export-modal">查看代码</button>
+                </div>
+              </div>
               <pre class="res-raw" id="actual-req-view">发送请求后在此查看实际发出的 Method、URL、Headers 和 Body。</pre>
             </div>
           </div>
@@ -1457,6 +1493,8 @@
       searchKeyword: '',
       curlDialect: 'auto',
       codeTarget: 'bash',
+      codeSource: null,
+      lastActualRequest: null,
       drawerTab: 'saved',
       abortController: null,
       logs: []
@@ -1859,7 +1897,8 @@
       const proxyPrefix = (state.settings.proxyPrefix || '').trim();
       const fetchUrl = proxyPrefix ? proxyPrefix + requestUrl : requestUrl;
 
-      // 填充「实际请求」面板
+      // 填充「实际请求」面板并保存本次实际请求快照供导出 cURL
+      state.lastActualRequest = snapshotForStore('实际请求');
       const actualLines = [`${snap.method} ${fetchUrl}`];
       if (proxyPrefix) actualLines.push(`# Target URL: ${requestUrl}`);
       actualLines.push('');
@@ -2179,6 +2218,9 @@
         bodyType: state.bodyType,
         bodyText: state.bodyText,
         graphqlVariables: state.graphqlVariables,
+        formData: state.formData
+          .filter(f => f && (f.key || f.value))
+          .map(f => ({ enabled: f.enabled !== false, key: f.key || '', value: f.value || '', type: f.type === 'file' ? 'file' : 'text', desc: f.desc || '' })),
         urlEncoded: state.urlEncoded.filter(u => u.key || u.value),
         savedAt: new Date().toLocaleString()
       };
@@ -2213,6 +2255,7 @@
       state.bodyType = item.bodyType || 'none';
       state.bodyText = item.bodyText || '';
       state.graphqlVariables = item.graphqlVariables || '';
+      state.formData = item.formData ? [...item.formData, { enabled: true, key: '', value: '', desc: '', type: 'text' }] : [];
       state.urlEncoded = item.urlEncoded ? [...item.urlEncoded, { enabled: true, key: '', value: '', desc: '' }] : [];
       renderAllRequestState();
       showToast(`已载入：${item.name}`);
@@ -2223,6 +2266,7 @@
       const key = isSaved ? STORAGE_SAVED_KEY : STORAGE_HISTORY_KEY;
       const list = loadList(key);
       const box = byId('drawer-list');
+      byId('clear-history-btn').hidden = isSaved || list.length === 0;
 
       if (!list.length) {
         box.innerHTML = `<div class="drawer-empty">${isSaved ? '暂无保存的接口<br>点击右上角「保存」收纳常用接口' : '暂无发送历史'}</div>`;
@@ -2238,11 +2282,21 @@
           <div class="saved-meta">
             <div class="saved-name">${escapeHtml(item.name)}</div>
             <div class="saved-url">${escapeHtml(item.url)}</div>
+            ${!isSaved && item.savedAt ? `<div class="saved-time">${escapeHtml(item.savedAt)}</div>` : ''}
           </div>
-          <button class="saved-del" type="button" title="删除">×</button>
+          <div class="saved-actions">
+            <button class="saved-export" type="button" title="导出为 cURL (Bash / Windows CMD)">cURL</button>
+            <button class="saved-del" type="button" title="删除">×</button>
+          </div>
         `;
         el.addEventListener('click', e => {
+          if (e.target.closest('.saved-export')) {
+            e.stopPropagation();
+            openCodeModal(item, item.name || item.url);
+            return;
+          }
           if (e.target.closest('.saved-del')) {
+            e.stopPropagation();
             list.splice(idx, 1);
             saveList(key, list);
             renderDrawer();
@@ -2273,10 +2327,17 @@
       }
     });
 
-    // 发送、导入、保存
+    // 发送、导入、导出、保存
     byId('send-btn').addEventListener('click', sendRequest);
     byId('import-curl-btn').addEventListener('click', () => openCurlModal());
+    byId('export-curl-btn').addEventListener('click', () => openCodeModal(null));
     byId('save-btn').addEventListener('click', saveCurrentRequest);
+    byId('clear-history-btn').addEventListener('click', () => {
+      if (!window.confirm('确定清空全部发送历史吗？')) return;
+      saveList(STORAGE_HISTORY_KEY, []);
+      renderDrawer();
+      showToast('已清空发送历史');
+    });
 
     // 快捷键 Ctrl+Enter 发送
     document.addEventListener('keydown', e => {
@@ -2499,13 +2560,25 @@
       }
     });
 
-    // 生成代码弹窗 </>
-    function updateCodeModalOutput() {
-      byId('code-output').value = ApiTesterCore.generateCode(state, state.codeTarget);
-    }
-    byId('open-code-btn').addEventListener('click', () => {
+    // 生成代码 / 导出 cURL 弹窗 </>
+    function openCodeModal(source = null, label = '') {
+      state.codeSource = source;
+      byId('code-modal-title').textContent = label ? `导出 cURL · ${label}` : '导出 cURL / 生成请求代码';
       updateCodeModalOutput();
       byId('code-modal').hidden = false;
+    }
+    function updateCodeModalOutput() {
+      byId('code-output').value = ApiTesterCore.generateCode(state.codeSource || state, state.codeTarget);
+    }
+    byId('open-code-btn').addEventListener('click', () => openCodeModal(null));
+    byId('actual-copy-bash').addEventListener('click', () => {
+      copyText(ApiTesterCore.generateCode(state.lastActualRequest || state, 'bash'), '已复制 cURL (Bash)');
+    });
+    byId('actual-copy-cmd').addEventListener('click', () => {
+      copyText(ApiTesterCore.generateCode(state.lastActualRequest || state, 'cmd'), '已复制 cURL (Windows CMD)');
+    });
+    byId('actual-export-modal').addEventListener('click', () => {
+      openCodeModal(state.lastActualRequest || null, state.lastActualRequest ? '实际请求' : '');
     });
     for (const btn of document.querySelectorAll('#code-target-group .seg-btn')) {
       btn.addEventListener('click', () => {
