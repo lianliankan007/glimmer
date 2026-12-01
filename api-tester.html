@@ -1,0 +1,2562 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f8f9fc">
+  <meta name="description" content="类 Postman / Apifox 浏览器接口调试工具，支持导入 cURL (Bash / Windows CMD)、Params、Body、Headers、Cookies、Auth 与响应高亮查看。">
+  <title>接口调试 · 微光 Glimmer</title>
+  <link rel="stylesheet" href="./tool-theme.css">
+  <style>
+    :root {
+      --method-get: #16a34a;
+      --method-post: #ea7a1a;
+      --method-put: #2563eb;
+      --method-delete: #dc2626;
+      --method-patch: #7c3aed;
+      --method-other: #64748b;
+      --pill-active: #2684ff;
+      --border: #e6e8f0;
+      --bg-subtle: #fafbfe;
+    }
+
+    [hidden] { display: none !important; }
+
+    html, body {
+      height: 100%;
+      margin: 0;
+      overflow: hidden;
+      background: #ffffff;
+      color: var(--ink);
+      font-family: var(--sans);
+      font-size: 13px;
+    }
+
+    /* 整体工作台：可选左侧抽屉 + 右侧主调试区 */
+    .app-shell {
+      display: flex;
+      height: 100vh;
+      height: 100dvh;
+      width: 100%;
+      overflow: hidden;
+      background: #fff;
+    }
+
+    /* 左侧收藏/历史抽屉 */
+    .drawer {
+      width: 272px;
+      flex-shrink: 0;
+      display: flex;
+      flex-direction: column;
+      border-right: 1px solid var(--border);
+      background: #fafbfe;
+      min-height: 0;
+    }
+    .drawer[hidden] { display: none; }
+    .drawer-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 12px;
+      border-bottom: 1px solid var(--border);
+      background: #fff;
+    }
+    .drawer-tabs {
+      display: inline-flex;
+      gap: 4px;
+      background: #f1f2f7;
+      padding: 3px;
+      border-radius: 8px;
+    }
+    .drawer-tab {
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 6px;
+    }
+    .drawer-tab.active {
+      background: #fff;
+      color: var(--ink);
+      box-shadow: 0 1px 3px rgba(20, 24, 40, .08);
+    }
+    .drawer-list {
+      flex: 1;
+      overflow-y: auto;
+      padding: 8px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .saved-item {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 10px;
+      border: 1px solid transparent;
+      border-radius: 8px;
+      background: #fff;
+      cursor: pointer;
+      transition: border-color .15s, background .15s;
+    }
+    .saved-item:hover {
+      border-color: #d6d3fa;
+      background: #fbfaff;
+    }
+    .saved-method {
+      font: 700 10px/1 var(--mono);
+      min-width: 38px;
+      text-align: center;
+      padding: 3px 4px;
+      border-radius: 4px;
+      background: #f3f4f8;
+    }
+    .saved-meta {
+      flex: 1;
+      min-width: 0;
+    }
+    .saved-name {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--ink);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .saved-url {
+      font-size: 11px;
+      color: var(--muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      margin-top: 2px;
+      font-family: var(--mono);
+    }
+    .saved-del {
+      border: 0;
+      background: transparent;
+      color: #a0a5b8;
+      padding: 2px 5px;
+      border-radius: 4px;
+      font-size: 14px;
+      line-height: 1;
+    }
+    .saved-del:hover { color: var(--red); background: #fff0f2; }
+    .drawer-empty {
+      text-align: center;
+      color: var(--muted);
+      font-size: 12px;
+      padding: 28px 12px;
+      line-height: 1.7;
+    }
+
+    /* 主调试区 */
+    .main-pane {
+      flex: 1;
+      min-width: 0;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      background: #fff;
+    }
+
+    /* 顶部请求地址栏 */
+    .req-bar {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border);
+      background: #fff;
+      flex-shrink: 0;
+    }
+    .url-group {
+      flex: 1;
+      min-width: 0;
+      display: flex;
+      align-items: center;
+      height: 36px;
+      border: 1px solid #dcdfe8;
+      border-radius: 8px;
+      background: #f7f8fb;
+      overflow: hidden;
+      transition: border-color .15s, background .15s, box-shadow .15s;
+    }
+    .url-group:focus-within {
+      border-color: var(--violet);
+      background: #fff;
+      box-shadow: 0 0 0 3px rgba(109, 93, 252, .12);
+    }
+    .method-select {
+      width: auto !important;
+      min-height: 34px !important;
+      height: 34px;
+      padding: 0 26px 0 12px !important;
+      border: 0 !important;
+      border-right: 1px solid #e4e6ef !important;
+      border-radius: 0 !important;
+      background: transparent !important;
+      font-weight: 800;
+      font-size: 12px;
+      letter-spacing: .02em;
+      cursor: pointer;
+      outline: none !important;
+      flex-shrink: 0;
+    }
+    .method-GET { color: var(--method-get) !important; }
+    .method-POST { color: var(--method-post) !important; }
+    .method-PUT { color: var(--method-put) !important; }
+    .method-DELETE { color: var(--method-delete) !important; }
+    .method-PATCH { color: var(--method-patch) !important; }
+    .method-HEAD, .method-OPTIONS { color: var(--method-other) !important; }
+
+    .url-input {
+      flex: 1;
+      min-width: 0;
+      height: 34px;
+      min-height: 34px !important;
+      padding: 0 12px !important;
+      border: 0 !important;
+      border-radius: 0 !important;
+      background: transparent !important;
+      font-family: var(--mono);
+      font-size: 13px;
+      color: var(--ink);
+      outline: none !important;
+    }
+    .url-input::placeholder { color: #9ea3b5; font-family: var(--sans); }
+
+    .btn-sm {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      height: 36px;
+      min-height: 36px;
+      padding: 0 13px;
+      border: 1px solid #dcdfe8;
+      border-radius: 8px;
+      background: #fff;
+      color: #3a3f54;
+      font-size: 13px;
+      font-weight: 600;
+      white-space: nowrap;
+      transition: background .15s, border-color .15s, color .15s;
+    }
+    .btn-sm:hover { border-color: #c5c2f8; color: var(--violet-dark); background: #faf9ff; }
+    .btn-sm.primary {
+      border-color: transparent;
+      background: var(--violet);
+      color: #fff;
+      padding: 0 18px;
+      box-shadow: 0 4px 12px rgba(109, 93, 252, .24);
+    }
+    .btn-sm.primary:hover { background: var(--violet-dark); color: #fff; }
+    .btn-sm.danger {
+      border-color: transparent;
+      background: var(--red);
+      color: #fff;
+      padding: 0 18px;
+    }
+    .btn-sm.danger:hover { background: #c24557; color: #fff; }
+    .btn-sm.icon-only { width: 34px; padding: 0; }
+    .btn-sm svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+
+    /* 上下分栏容器 */
+    .split-container {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .request-section {
+      display: flex;
+      flex-direction: column;
+      min-height: 150px;
+      height: 52%;
+      overflow: hidden;
+    }
+    .response-section {
+      flex: 1;
+      min-height: 140px;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+      background: #fff;
+    }
+
+    /* 可拖拽分隔条 */
+    .resizer {
+      height: 6px;
+      flex-shrink: 0;
+      background: #f5f6fa;
+      border-top: 1px solid var(--border);
+      border-bottom: 1px solid var(--border);
+      cursor: row-resize;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      user-select: none;
+    }
+    .resizer::after {
+      content: "";
+      width: 34px;
+      height: 2px;
+      border-radius: 2px;
+      background: #cfd3e2;
+    }
+    .resizer:hover, .resizer.dragging { background: #efedff; }
+    .resizer:hover::after, .resizer.dragging::after { background: var(--violet); }
+
+    /* 通用标签页栏（对齐参考图） */
+    .tab-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding: 0 14px;
+      height: 40px;
+      flex-shrink: 0;
+      border-bottom: 1px solid var(--border);
+      background: #fff;
+    }
+    .tab-list {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      height: 100%;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+    .tab-list::-webkit-scrollbar { display: none; }
+    .tab-btn {
+      position: relative;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      height: 100%;
+      padding: 0 10px;
+      border: 0;
+      background: transparent;
+      color: #5c6278;
+      font-size: 13px;
+      font-weight: 500;
+      white-space: nowrap;
+    }
+    .tab-btn:hover { color: var(--ink); }
+    .tab-btn.active {
+      color: var(--violet-dark);
+      font-weight: 650;
+    }
+    .tab-btn.active::after {
+      content: "";
+      position: absolute;
+      left: 6px;
+      right: 6px;
+      bottom: 0;
+      height: 2px;
+      border-radius: 2px 2px 0 0;
+      background: var(--violet);
+    }
+    .tab-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 16px;
+      height: 16px;
+      padding: 0 4px;
+      border-radius: 999px;
+      background: #eef8f4;
+      color: var(--green);
+      font-size: 11px;
+      font-weight: 700;
+    }
+    .tab-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--green);
+    }
+
+    .code-trigger {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 30px;
+      height: 28px;
+      border: 1px solid transparent;
+      border-radius: 6px;
+      background: transparent;
+      color: #5c6278;
+      font: 700 13px/1 var(--mono);
+    }
+    .code-trigger:hover { background: #f2f1fe; color: var(--violet-dark); border-color: #dfdcfc; }
+
+    /* 请求配置内容容器 */
+    .req-panels {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .req-panel {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .req-panel[hidden] { display: none; }
+
+    /* Body 子类型栏（对齐参考图：none / form-data / x-www-form-urlencoded / JSON ...） */
+    .body-type-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding: 8px 14px;
+      border-bottom: 1px solid #f0f1f6;
+      background: #fff;
+      flex-shrink: 0;
+    }
+    .body-pills {
+      display: flex;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 6px;
+    }
+    .body-pill {
+      border: 0;
+      background: transparent;
+      color: #5c6278;
+      font-size: 12px;
+      font-weight: 500;
+      padding: 4px 10px;
+      border-radius: 999px;
+      transition: background .15s, color .15s;
+    }
+    .body-pill:hover { background: #f3f4f9; color: var(--ink); }
+    .body-pill.active {
+      background: var(--pill-active);
+      color: #fff;
+      font-weight: 600;
+    }
+
+    .editor-tools {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .tool-chip {
+      border: 1px solid #e4e6ef;
+      background: #fff;
+      color: #5c6278;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 3px 9px;
+      border-radius: 6px;
+    }
+    .tool-chip:hover { border-color: #c8c5fb; color: var(--violet-dark); background: #faf9ff; }
+    .json-status {
+      font-size: 11px;
+      color: var(--muted);
+      margin-right: 4px;
+    }
+    .json-status.ok { color: var(--green); }
+    .json-status.err { color: var(--red); }
+
+    /* 带行号的代码编辑器 */
+    .code-editor-wrap {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      position: relative;
+      background: #fff;
+      overflow: hidden;
+    }
+    .line-gutter {
+      width: 46px;
+      flex-shrink: 0;
+      padding: 10px 8px 10px 0;
+      text-align: right;
+      color: #a4a9bc;
+      background: #fafbfe;
+      border-right: 1px solid #f0f1f6;
+      font: 12px/1.65 var(--mono);
+      user-select: none;
+      overflow: hidden;
+      white-space: pre;
+    }
+    .code-textarea {
+      flex: 1;
+      min-width: 0;
+      height: 100%;
+      padding: 10px 14px;
+      border: 0;
+      resize: none;
+      outline: none !important;
+      background: #fff;
+      color: #1f2436;
+      font: 13px/1.65 var(--mono);
+      tab-size: 2;
+      white-space: pre;
+      overflow: auto;
+    }
+
+    .graphql-split {
+      flex: 1;
+      min-height: 0;
+      display: grid;
+      grid-template-columns: 1.3fr 1fr;
+    }
+    .graphql-pane {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+    }
+    .graphql-pane + .graphql-pane { border-left: 1px solid var(--border); }
+    .graphql-label {
+      padding: 5px 12px;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--muted);
+      background: #fafbfe;
+      border-bottom: 1px solid #f0f1f6;
+    }
+
+    .empty-body-tip {
+      flex: 1;
+      display: grid;
+      place-items: center;
+      color: var(--muted);
+      font-size: 13px;
+      background: #fcfcfe;
+    }
+
+    .binary-box {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 10px;
+      padding: 20px;
+      background: #fcfcfe;
+      color: var(--muted);
+    }
+
+    /* Key-Value 表格 */
+    .kv-scroll {
+      flex: 1;
+      min-height: 0;
+      overflow: auto;
+      padding: 8px 14px 12px;
+    }
+    .kv-toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 8px;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .kv-table {
+      width: 100%;
+      border-collapse: collapse;
+      table-layout: fixed;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      overflow: hidden;
+    }
+    .kv-table th {
+      text-align: left;
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--muted);
+      background: #fafbfe;
+      padding: 7px 10px;
+      border-bottom: 1px solid var(--border);
+      border-right: 1px solid #f0f1f6;
+    }
+    .kv-table td {
+      padding: 0;
+      border-bottom: 1px solid #f0f1f6;
+      border-right: 1px solid #f0f1f6;
+      vertical-align: middle;
+      background: #fff;
+    }
+    .kv-table tr:last-child td { border-bottom: 0; }
+    .kv-table th:last-child, .kv-table td:last-child { border-right: 0; }
+    .kv-table .col-check { width: 34px; text-align: center; }
+    .kv-table .col-type { width: 82px; }
+    .kv-table .col-act { width: 36px; text-align: center; }
+    .kv-table input[type="checkbox"] {
+      width: 15px !important;
+      height: 15px !important;
+      min-height: 15px !important;
+      margin: 0;
+      accent-color: var(--violet);
+      cursor: pointer;
+    }
+    .kv-input {
+      width: 100%;
+      min-height: 32px !important;
+      height: 32px;
+      padding: 4px 9px !important;
+      border: 0 !important;
+      border-radius: 0 !important;
+      background: transparent !important;
+      font-family: var(--mono);
+      font-size: 12px;
+      outline: none !important;
+    }
+    .kv-input:focus { background: #f8f7ff !important; }
+    .kv-select {
+      width: 100%;
+      min-height: 32px !important;
+      height: 32px;
+      padding: 2px 6px !important;
+      border: 0 !important;
+      border-radius: 0 !important;
+      font-size: 12px;
+      background: transparent !important;
+    }
+    .row-del {
+      border: 0;
+      background: transparent;
+      color: #a9aec0;
+      font-size: 15px;
+      padding: 4px 6px;
+      border-radius: 4px;
+    }
+    .row-del:hover { color: var(--red); background: #fff0f2; }
+
+    /* Auth 与设置表单 */
+    .form-scroll {
+      flex: 1;
+      min-height: 0;
+      overflow: auto;
+      padding: 14px 16px;
+    }
+    .form-grid {
+      display: grid;
+      grid-template-columns: 150px minmax(0, 460px);
+      gap: 10px 14px;
+      align-items: center;
+      max-width: 660px;
+    }
+    .form-grid label {
+      font-size: 12px;
+      font-weight: 600;
+      color: #4b5066;
+    }
+    .form-grid input, .form-grid select {
+      min-height: 34px !important;
+      height: 34px;
+      padding: 4px 10px !important;
+      font-size: 12px;
+    }
+    .notice-box {
+      margin-top: 10px;
+      padding: 9px 12px;
+      border-radius: 8px;
+      background: #f8f9fd;
+      border: 1px solid #e9ebf3;
+      color: #676d84;
+      font-size: 12px;
+      line-height: 1.65;
+    }
+
+    /* 响应状态信息（右侧 200 · 386ms · 1.18K） */
+    .res-meta {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 12px;
+      color: var(--muted);
+      flex-shrink: 0;
+    }
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 8px;
+      border-radius: 6px;
+      font: 700 12px/1.3 var(--mono);
+      background: #f1f2f7;
+      color: var(--muted);
+    }
+    .status-pill.s2xx { background: #e8f8f1; color: #169c65; }
+    .status-pill.s3xx { background: #eaf2ff; color: #2563eb; }
+    .status-pill.s4xx { background: #fff3e6; color: #d97706; }
+    .status-pill.s5xx, .status-pill.serr { background: #ffecef; color: #dc2626; }
+    .meta-stat { font-family: var(--mono); color: #474d64; }
+
+    /* 响应内容区 */
+    .res-panels {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .res-panel {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+    .res-panel[hidden] { display: none; }
+
+    .res-subbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 6px 14px;
+      border-bottom: 1px solid #f0f1f6;
+      background: #fff;
+      flex-shrink: 0;
+    }
+    .seg-group {
+      display: inline-flex;
+      align-items: center;
+      gap: 2px;
+      padding: 2px;
+      border-radius: 7px;
+      background: #f2f3f8;
+    }
+    .seg-btn {
+      border: 0;
+      background: transparent;
+      color: #5c6278;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 5px;
+    }
+    .seg-btn.active {
+      background: #fff;
+      color: var(--ink);
+      box-shadow: 0 1px 2px rgba(20, 24, 40, .08);
+    }
+    .res-format-select {
+      width: auto !important;
+      min-height: 26px !important;
+      height: 26px;
+      padding: 0 8px !important;
+      font-size: 12px !important;
+      border-radius: 6px !important;
+      border-color: #e4e6ef !important;
+    }
+    .res-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    .search-inline {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+    }
+    .search-inline[hidden] { display: none; }
+    .search-inline input {
+      width: 150px !important;
+      min-height: 26px !important;
+      height: 26px;
+      padding: 2px 8px !important;
+      font-size: 12px !important;
+      border-radius: 6px !important;
+    }
+    .search-count { font-size: 11px; color: var(--muted); min-width: 34px; text-align: center; }
+
+    /* 响应代码展示区（带行号 + 语法高亮） */
+    .res-code-scroll {
+      flex: 1;
+      min-height: 0;
+      overflow: auto;
+      background: #fff;
+      font: 13px/1.65 var(--mono);
+    }
+    .res-code-table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+    .res-code-table td { vertical-align: top; padding: 0; }
+    .res-ln {
+      width: 46px;
+      min-width: 46px;
+      padding: 0 10px 0 6px !important;
+      text-align: right;
+      color: #a6abc0;
+      background: #fafbfe;
+      border-right: 1px solid #f0f1f6;
+      user-select: none;
+    }
+    .res-line {
+      padding: 0 14px !important;
+      white-space: pre-wrap;
+      word-break: break-all;
+      color: #262b3d;
+    }
+    .tok-key { color: #6d5dfc; }
+    .tok-str { color: #15803d; }
+    .tok-num { color: #d97706; }
+    .tok-bool { color: #2563eb; font-weight: 600; }
+    .tok-null { color: #94a3b8; font-style: italic; }
+    .tok-hit { background: #fef08a; color: #1e293b; border-radius: 2px; }
+
+    .res-raw {
+      flex: 1;
+      min-height: 0;
+      overflow: auto;
+      margin: 0;
+      padding: 12px 14px;
+      font: 13px/1.65 var(--mono);
+      white-space: pre-wrap;
+      word-break: break-all;
+      color: #262b3d;
+    }
+    .res-preview-frame {
+      flex: 1;
+      width: 100%;
+      border: 0;
+      background: #fff;
+    }
+    .res-empty {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 20px;
+      color: var(--muted);
+      text-align: center;
+    }
+    .res-error-card {
+      margin: 14px;
+      padding: 14px 16px;
+      border-radius: 10px;
+      border: 1px solid #fecdd3;
+      background: #fff5f6;
+      color: #9f1239;
+      font-size: 13px;
+      line-height: 1.7;
+    }
+    .res-error-card h4 { margin: 0 0 6px; font-size: 14px; }
+    .res-error-card ul { margin: 6px 0 10px 18px; padding: 0; font-size: 12px; color: #7f1d1d; }
+
+    /* 控制台日志 */
+    .console-list {
+      flex: 1;
+      min-height: 0;
+      overflow: auto;
+      padding: 10px 14px;
+      font: 12px/1.7 var(--mono);
+    }
+    .log-row {
+      display: flex;
+      gap: 10px;
+      padding: 4px 0;
+      border-bottom: 1px dashed #f0f1f6;
+    }
+    .log-time { color: #9aa0b4; flex-shrink: 0; }
+    .log-lvl { font-weight: 700; min-width: 44px; flex-shrink: 0; }
+    .log-lvl.INFO { color: #2563eb; }
+    .log-lvl.OK { color: #16a34a; }
+    .log-lvl.WARN { color: #d97706; }
+    .log-lvl.ERROR { color: #dc2626; }
+    .log-msg { white-space: pre-wrap; word-break: break-all; color: #31364a; }
+
+    /* 弹窗 */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(22, 24, 35, .42);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 100;
+    }
+    .modal-backdrop[hidden] { display: none; }
+    .modal-card {
+      width: min(720px, 100%);
+      max-height: 88vh;
+      display: flex;
+      flex-direction: column;
+      background: #fff;
+      border-radius: 14px;
+      border: 1px solid var(--border);
+      box-shadow: 0 24px 64px rgba(18, 22, 42, .22);
+      overflow: hidden;
+    }
+    .modal-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--border);
+    }
+    .modal-head h3 { margin: 0; font-size: 15px; font-weight: 700; }
+    .modal-close {
+      border: 0;
+      background: transparent;
+      color: var(--muted);
+      font-size: 20px;
+      line-height: 1;
+      padding: 2px 6px;
+      border-radius: 6px;
+    }
+    .modal-close:hover { background: #f3f4f8; color: var(--ink); }
+    .modal-body {
+      padding: 14px 18px;
+      overflow: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .modal-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+    .modal-textarea {
+      width: 100%;
+      height: 220px;
+      padding: 12px;
+      border: 1px solid #dcdfe8;
+      border-radius: 10px;
+      background: #fafbfe;
+      font: 12px/1.65 var(--mono);
+      color: var(--ink);
+      resize: vertical;
+    }
+    .modal-textarea:focus {
+      outline: none;
+      border-color: var(--violet);
+      background: #fff;
+      box-shadow: 0 0 0 3px rgba(109, 93, 252, .12);
+    }
+    .modal-error {
+      color: var(--red);
+      font-size: 12px;
+      min-height: 18px;
+    }
+    .modal-foot {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 8px;
+      padding: 12px 18px;
+      border-top: 1px solid var(--border);
+      background: #fafbfe;
+    }
+    .dialect-tag {
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: #efedff;
+      color: var(--violet-dark);
+    }
+
+    /* Toast 提示 */
+    .toast {
+      position: fixed;
+      left: 50%;
+      bottom: 20px;
+      transform: translateX(-50%);
+      padding: 8px 16px;
+      border-radius: 999px;
+      background: #1f2436;
+      color: #fff;
+      font-size: 12px;
+      font-weight: 600;
+      box-shadow: 0 8px 24px rgba(18, 22, 42, .25);
+      z-index: 200;
+      pointer-events: none;
+    }
+    .toast[hidden] { display: none; }
+
+    @media (max-width: 760px) {
+      .drawer { position: fixed; top: 0; bottom: 0; left: 0; z-index: 50; box-shadow: 8px 0 32px rgba(0, 0, 0, .14); }
+      .req-bar { flex-wrap: wrap; }
+      .url-group { width: 100%; flex-basis: 100%; }
+      .form-grid { grid-template-columns: 1fr; }
+      .graphql-split { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- 左侧已保存接口 / 历史记录抽屉 -->
+    <aside class="drawer" id="drawer" hidden aria-label="接口列表与历史记录">
+      <div class="drawer-head">
+        <div class="drawer-tabs" role="tablist">
+          <button class="drawer-tab active" type="button" data-drawer="saved">已保存</button>
+          <button class="drawer-tab" type="button" data-drawer="history">历史</button>
+        </div>
+        <button class="modal-close" id="drawer-close" type="button" aria-label="关闭侧栏">×</button>
+      </div>
+      <div class="drawer-list" id="drawer-list"></div>
+    </aside>
+
+    <!-- 右侧主调试区 -->
+    <div class="main-pane">
+      <!-- 顶部请求栏 -->
+      <header class="req-bar">
+        <button class="btn-sm icon-only" id="toggle-drawer" type="button" title="接口列表与历史" aria-label="打开接口列表与历史">
+          <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg>
+        </button>
+
+        <div class="url-group">
+          <select id="method-select" class="method-select method-POST" aria-label="请求方法">
+            <option value="GET">GET</option>
+            <option value="POST" selected>POST</option>
+            <option value="PUT">PUT</option>
+            <option value="DELETE">DELETE</option>
+            <option value="PATCH">PATCH</option>
+            <option value="HEAD">HEAD</option>
+            <option value="OPTIONS">OPTIONS</option>
+          </select>
+          <input id="url-input" class="url-input" type="text" spellcheck="false" autocomplete="off"
+                 placeholder="输入请求 URL（支持直接粘贴 cURL 命令导入）"
+                 value="http://10.79.7.101:32216/lmdmapi/network/getProxyNetworkByIds">
+        </div>
+
+        <button class="btn-sm primary" id="send-btn" type="button" title="发送请求 (Ctrl+Enter)">发送</button>
+        <button class="btn-sm" id="import-curl-btn" type="button" title="导入 Bash 或 Windows CMD cURL">导入 cURL</button>
+        <button class="btn-sm" id="save-btn" type="button" title="保存到本地接口列表">保存</button>
+      </header>
+
+      <div class="split-container" id="split-container">
+        <!-- 上半部分：请求配置 -->
+        <section class="request-section" id="request-section" aria-label="请求参数配置">
+          <div class="tab-bar">
+            <div class="tab-list" role="tablist" id="req-tabs">
+              <button class="tab-btn" type="button" role="tab" data-req-tab="params">Params <span class="tab-badge" id="badge-params" hidden>0</span></button>
+              <button class="tab-btn active" type="button" role="tab" data-req-tab="body">Body <span class="tab-badge" id="badge-body">1</span></button>
+              <button class="tab-btn" type="button" role="tab" data-req-tab="headers">Headers <span class="tab-badge" id="badge-headers">1</span></button>
+              <button class="tab-btn" type="button" role="tab" data-req-tab="cookies">Cookies <span class="tab-badge" id="badge-cookies" hidden>0</span></button>
+              <button class="tab-btn" type="button" role="tab" data-req-tab="auth">Auth <span class="tab-dot" id="dot-auth" hidden></span></button>
+              <button class="tab-btn" type="button" role="tab" data-req-tab="settings">设置</button>
+            </div>
+            <button class="code-trigger" id="open-code-btn" type="button" title="生成 cURL (Bash / Windows CMD) / Fetch 代码">&lt;/&gt;</button>
+          </div>
+
+          <div class="req-panels">
+            <!-- Params -->
+            <div class="req-panel" data-req-panel="params" hidden>
+              <div class="kv-scroll">
+                <div class="kv-toolbar">
+                  <span>Query 参数与地址栏 URL 实时双向同步</span>
+                  <button class="tool-chip" type="button" id="add-param-btn">+ 添加参数</button>
+                </div>
+                <table class="kv-table">
+                  <thead>
+                    <tr>
+                      <th class="col-check"></th>
+                      <th style="width:28%">参数名</th>
+                      <th style="width:42%">参数值</th>
+                      <th>说明</th>
+                      <th class="col-act"></th>
+                    </tr>
+                  </thead>
+                  <tbody id="params-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <!-- Body -->
+            <div class="req-panel" data-req-panel="body">
+              <div class="body-type-bar">
+                <div class="body-pills" id="body-pills">
+                  <button class="body-pill" type="button" data-body-type="none">none</button>
+                  <button class="body-pill" type="button" data-body-type="form-data">form-data</button>
+                  <button class="body-pill" type="button" data-body-type="urlencoded">x-www-form-urlencoded</button>
+                  <button class="body-pill active" type="button" data-body-type="json">JSON</button>
+                  <button class="body-pill" type="button" data-body-type="xml">XML</button>
+                  <button class="body-pill" type="button" data-body-type="text">Text</button>
+                  <button class="body-pill" type="button" data-body-type="binary">Binary</button>
+                  <button class="body-pill" type="button" data-body-type="graphql">GraphQL</button>
+                </div>
+                <div class="editor-tools" id="body-text-tools">
+                  <span class="json-status" id="json-status"></span>
+                  <button class="tool-chip" type="button" id="body-format-btn">格式化</button>
+                  <button class="tool-chip" type="button" id="body-minify-btn">压缩</button>
+                  <button class="tool-chip" type="button" id="body-clear-btn">清空</button>
+                </div>
+              </div>
+
+              <!-- none -->
+              <div class="empty-body-tip" id="body-none-view" hidden>该请求不携带 Body 内容</div>
+
+              <!-- 文本/JSON/XML 编辑器 -->
+              <div class="code-editor-wrap" id="body-text-view">
+                <div class="line-gutter" id="body-gutter" aria-hidden="true">1</div>
+                <textarea class="code-textarea" id="body-textarea" spellcheck="false" placeholder="输入请求体内容，例如 [1000117, 1000035]">[1000117, 1000035, 1000138, 1000113, 1000109, 1000124]</textarea>
+              </div>
+
+              <!-- form-data -->
+              <div class="kv-scroll" id="body-form-view" hidden>
+                <div class="kv-toolbar">
+                  <span>multipart/form-data 表单字段（支持文本与本地文件）</span>
+                  <button class="tool-chip" type="button" id="add-form-btn">+ 添加字段</button>
+                </div>
+                <table class="kv-table">
+                  <thead>
+                    <tr>
+                      <th class="col-check"></th>
+                      <th style="width:24%">字段名</th>
+                      <th class="col-type">类型</th>
+                      <th style="width:38%">值 / 文件</th>
+                      <th>说明</th>
+                      <th class="col-act"></th>
+                    </tr>
+                  </thead>
+                  <tbody id="form-tbody"></tbody>
+                </table>
+              </div>
+
+              <!-- x-www-form-urlencoded -->
+              <div class="kv-scroll" id="body-urlencoded-view" hidden>
+                <div class="kv-toolbar">
+                  <span>application/x-www-form-urlencoded 键值对</span>
+                  <button class="tool-chip" type="button" id="add-urlencoded-btn">+ 添加字段</button>
+                </div>
+                <table class="kv-table">
+                  <thead>
+                    <tr>
+                      <th class="col-check"></th>
+                      <th style="width:28%">参数名</th>
+                      <th style="width:42%">参数值</th>
+                      <th>说明</th>
+                      <th class="col-act"></th>
+                    </tr>
+                  </thead>
+                  <tbody id="urlencoded-tbody"></tbody>
+                </table>
+              </div>
+
+              <!-- Binary -->
+              <div class="binary-box" id="body-binary-view" hidden>
+                <input type="file" id="binary-file-input">
+                <div id="binary-file-info">未选择二进制文件</div>
+              </div>
+
+              <!-- GraphQL -->
+              <div class="graphql-split" id="body-graphql-view" hidden>
+                <div class="graphql-pane">
+                  <div class="graphql-label">QUERY</div>
+                  <textarea class="code-textarea" id="gql-query" spellcheck="false" placeholder="query { ... }"></textarea>
+                </div>
+                <div class="graphql-pane">
+                  <div class="graphql-label">GRAPHQL VARIABLES (JSON)</div>
+                  <textarea class="code-textarea" id="gql-vars" spellcheck="false" placeholder='{ "id": 1 }'></textarea>
+                </div>
+              </div>
+            </div>
+
+            <!-- Headers -->
+            <div class="req-panel" data-req-panel="headers" hidden>
+              <div class="kv-scroll">
+                <div class="kv-toolbar">
+                  <span>自定义请求头（JSON/XML 等 Body 会自动补充 Content-Type）</span>
+                  <div style="display:flex;gap:6px;">
+                    <button class="tool-chip" type="button" id="preset-json-header">+ JSON Header</button>
+                    <button class="tool-chip" type="button" id="add-header-btn">+ 添加 Header</button>
+                  </div>
+                </div>
+                <table class="kv-table">
+                  <thead>
+                    <tr>
+                      <th class="col-check"></th>
+                      <th style="width:28%">Header 名称</th>
+                      <th style="width:42%">值</th>
+                      <th>说明</th>
+                      <th class="col-act"></th>
+                    </tr>
+                  </thead>
+                  <tbody id="headers-tbody"></tbody>
+                </table>
+              </div>
+            </div>
+
+            <!-- Cookies -->
+            <div class="req-panel" data-req-panel="cookies" hidden>
+              <div class="kv-scroll">
+                <div class="kv-toolbar">
+                  <span>导入 cURL 时的 Cookie 会自动解析到此处</span>
+                  <button class="tool-chip" type="button" id="add-cookie-btn">+ 添加 Cookie</button>
+                </div>
+                <table class="kv-table">
+                  <thead>
+                    <tr>
+                      <th class="col-check"></th>
+                      <th style="width:28%">Cookie 名称</th>
+                      <th style="width:42%">值</th>
+                      <th>说明</th>
+                      <th class="col-act"></th>
+                    </tr>
+                  </thead>
+                  <tbody id="cookies-tbody"></tbody>
+                </table>
+                <div class="notice-box">
+                  提示：受浏览器 Fetch 安全规范限制，前端脚本无法直接写入自定义 <code>Cookie</code> 请求头；如需携带浏览器当前同源 Cookie，可在「设置」中将 Credentials 设为 <code>include</code>。这里的 Cookie 会完整保留在 <code>&lt;/&gt;</code> 导出的 cURL 命令中。
+                </div>
+              </div>
+            </div>
+
+            <!-- Auth -->
+            <div class="req-panel" data-req-panel="auth" hidden>
+              <div class="form-scroll">
+                <div class="form-grid">
+                  <label for="auth-type">鉴权类型</label>
+                  <select id="auth-type">
+                    <option value="none">无需鉴权 (No Auth)</option>
+                    <option value="bearer">Bearer Token</option>
+                    <option value="basic">Basic Auth</option>
+                    <option value="apikey">API Key</option>
+                  </select>
+                </div>
+
+                <div class="form-grid" id="auth-bearer-fields" style="margin-top:12px;" hidden>
+                  <label for="auth-token">Token</label>
+                  <input id="auth-token" type="text" spellcheck="false" placeholder="自动添加 Authorization: Bearer <token>">
+                </div>
+
+                <div class="form-grid" id="auth-basic-fields" style="margin-top:12px;" hidden>
+                  <label for="auth-user">Username</label>
+                  <input id="auth-user" type="text" spellcheck="false" placeholder="用户名">
+                  <label for="auth-pass">Password</label>
+                  <input id="auth-pass" type="password" placeholder="密码">
+                </div>
+
+                <div class="form-grid" id="auth-apikey-fields" style="margin-top:12px;" hidden>
+                  <label for="auth-apikey-name">Key 名称</label>
+                  <input id="auth-apikey-name" type="text" spellcheck="false" placeholder="例如 X-API-Key 或 api_key">
+                  <label for="auth-apikey-val">Value</label>
+                  <input id="auth-apikey-val" type="text" spellcheck="false" placeholder="密钥值">
+                  <label for="auth-apikey-in">添加到</label>
+                  <select id="auth-apikey-in">
+                    <option value="header">Header</option>
+                    <option value="query">Query Params</option>
+                  </select>
+                </div>
+              </div>
+            </div>
+
+            <!-- 设置 -->
+            <div class="req-panel" data-req-panel="settings" hidden>
+              <div class="form-scroll">
+                <div class="form-grid">
+                  <label for="set-timeout">请求超时 (ms)</label>
+                  <input id="set-timeout" type="number" min="1000" max="300000" step="1000" value="30000">
+
+                  <label for="set-credentials">Credentials 凭证</label>
+                  <select id="set-credentials">
+                    <option value="same-origin" selected>same-origin（默认，仅同源携带 Cookie）</option>
+                    <option value="include">include（跨域也携带 Cookie，需服务端允许）</option>
+                    <option value="omit">omit（不携带 Cookie）</option>
+                  </select>
+
+                  <label for="set-redirect">重定向处理</label>
+                  <select id="set-redirect">
+                    <option value="follow" selected>自动跟随 (follow)</option>
+                    <option value="manual">手动处理 (manual)</option>
+                  </select>
+
+                  <label for="set-proxy">CORS 代理前缀（可选）</label>
+                  <input id="set-proxy" type="text" spellcheck="false" placeholder="留空直连；如本地代理 http://127.0.0.1:8080/">
+                </div>
+                <div class="notice-box">
+                  说明：本工具运行在浏览器本地。直连跨域接口或从 HTTPS 页面访问 HTTP 内网地址时，浏览器可能触发 CORS / Mixed Content 拦截；可在目标服务开启 CORS、配置本地代理前缀，或点击右上角 <code>&lt;/&gt;</code> 一键复制 cURL 在终端执行。
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 拖拽分隔条 -->
+        <div class="resizer" id="resizer" role="separator" aria-orientation="horizontal" title="上下拖动调整高度"></div>
+
+        <!-- 下半部分：响应区域 -->
+        <section class="response-section" aria-label="响应结果">
+          <div class="tab-bar">
+            <div class="tab-list" role="tablist" id="res-tabs">
+              <button class="tab-btn active" type="button" role="tab" data-res-tab="body">Body</button>
+              <button class="tab-btn" type="button" role="tab" data-res-tab="cookie">Cookie <span class="tab-badge" id="badge-res-cookie" hidden>0</span></button>
+              <button class="tab-btn" type="button" role="tab" data-res-tab="header">Header <span class="tab-badge" id="badge-res-header" hidden>0</span></button>
+              <button class="tab-btn" type="button" role="tab" data-res-tab="console">控制台</button>
+              <button class="tab-btn" type="button" role="tab" data-res-tab="actual">实际请求</button>
+            </div>
+            <div class="res-meta" id="res-meta">
+              <span class="status-pill" id="res-status">待发送</span>
+              <span class="meta-stat" id="res-time">--</span>
+              <span class="meta-stat" id="res-size">--</span>
+            </div>
+          </div>
+
+          <div class="res-panels">
+            <!-- 响应 Body -->
+            <div class="res-panel" data-res-panel="body">
+              <div class="res-subbar">
+                <div style="display:flex;align-items:center;gap:8px;">
+                  <div class="seg-group" id="res-view-modes">
+                    <button class="seg-btn active" type="button" data-res-mode="pretty">Pretty</button>
+                    <button class="seg-btn" type="button" data-res-mode="raw">Raw</button>
+                    <button class="seg-btn" type="button" data-res-mode="preview">Preview</button>
+                  </div>
+                  <select class="res-format-select" id="res-format-select" aria-label="响应格式化语言">
+                    <option value="json">JSON</option>
+                    <option value="xml">XML / HTML</option>
+                    <option value="text">Text</option>
+                  </select>
+                </div>
+                <div class="res-actions">
+                  <div class="search-inline" id="res-search-box" hidden>
+                    <input id="res-search-input" type="text" placeholder="搜索响应内容...">
+                    <span class="search-count" id="res-search-count">0</span>
+                  </div>
+                  <button class="tool-chip" type="button" id="res-search-toggle">搜索</button>
+                  <button class="tool-chip" type="button" id="res-copy-btn">复制</button>
+                  <button class="tool-chip" type="button" id="res-download-btn">下载</button>
+                </div>
+              </div>
+
+              <div class="res-empty" id="res-empty">
+                <div>点击「发送」发起请求，或点击「导入 cURL」粘贴 Bash / Windows CMD 命令</div>
+                <div style="font-size:11px;color:#9ea3b5;">快捷键：Ctrl + Enter 发送请求</div>
+              </div>
+              <div class="res-error-card" id="res-error-card" hidden></div>
+              <div class="res-code-scroll" id="res-pretty-view" hidden></div>
+              <pre class="res-raw" id="res-raw-view" hidden></pre>
+              <iframe class="res-preview-frame" id="res-preview-frame" sandbox="" hidden title="响应预览"></iframe>
+            </div>
+
+            <!-- 响应 Cookie -->
+            <div class="res-panel" data-res-panel="cookie" hidden>
+              <div class="kv-scroll" id="res-cookie-wrap">
+                <div class="res-empty">暂无可读的响应 Cookie（浏览器安全策略通常会隐藏跨域响应的 Set-Cookie 头）</div>
+              </div>
+            </div>
+
+            <!-- 响应 Header -->
+            <div class="res-panel" data-res-panel="header" hidden>
+              <div class="kv-scroll" id="res-header-wrap">
+                <div class="res-empty">发送请求后展示响应头</div>
+              </div>
+            </div>
+
+            <!-- 控制台 -->
+            <div class="res-panel" data-res-panel="console" hidden>
+              <div class="console-list" id="console-list"></div>
+            </div>
+
+            <!-- 实际请求 -->
+            <div class="res-panel" data-res-panel="actual" hidden>
+              <pre class="res-raw" id="actual-req-view">发送请求后在此查看实际发出的 Method、URL、Headers 和 Body。</pre>
+            </div>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <!-- 导入 cURL 弹窗 -->
+  <div class="modal-backdrop" id="curl-modal" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="curl-modal-title">
+      <div class="modal-head">
+        <h3 id="curl-modal-title">导入 cURL（支持 Bash / Windows CMD）</h3>
+        <button class="modal-close" type="button" data-close-modal="curl-modal" aria-label="关闭">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="modal-row">
+          <div style="display:flex;align-items:center;gap:8px;">
+            <div class="seg-group" id="curl-dialect-group">
+              <button class="seg-btn active" type="button" data-dialect="auto">自动识别</button>
+              <button class="seg-btn" type="button" data-dialect="bash">Bash</button>
+              <button class="seg-btn" type="button" data-dialect="cmd">Windows CMD</button>
+            </div>
+            <span class="dialect-tag" id="curl-detected-tag">等待粘贴</span>
+          </div>
+          <div style="display:flex;gap:6px;">
+            <button class="tool-chip" type="button" id="sample-bash-btn">Bash 示例</button>
+            <button class="tool-chip" type="button" id="sample-cmd-btn">Windows CMD 示例</button>
+            <button class="tool-chip" type="button" id="clear-curl-btn">清空</button>
+          </div>
+        </div>
+        <textarea class="modal-textarea" id="curl-input" spellcheck="false"
+                  placeholder="粘贴浏览器 DevTools「复制为 cURL (bash)」或「复制为 cURL (cmd)」，或 Postman / 终端中的 curl 命令..."></textarea>
+        <div class="modal-error" id="curl-error" role="alert"></div>
+      </div>
+      <div class="modal-foot">
+        <button class="btn-sm" type="button" data-close-modal="curl-modal">取消</button>
+        <button class="btn-sm primary" type="button" id="confirm-curl-btn">解析并导入</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 生成代码弹窗 </> -->
+  <div class="modal-backdrop" id="code-modal" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="code-modal-title">
+      <div class="modal-head">
+        <h3 id="code-modal-title">生成请求代码</h3>
+        <button class="modal-close" type="button" data-close-modal="code-modal" aria-label="关闭">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="modal-row">
+          <div class="seg-group" id="code-target-group">
+            <button class="seg-btn active" type="button" data-code-target="bash">cURL (Bash)</button>
+            <button class="seg-btn" type="button" data-code-target="cmd">cURL (Windows CMD)</button>
+            <button class="seg-btn" type="button" data-code-target="fetch">Fetch (JS)</button>
+          </div>
+          <button class="btn-sm primary" type="button" id="copy-code-btn">复制代码</button>
+        </div>
+        <textarea class="modal-textarea" id="code-output" readonly spellcheck="false"></textarea>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast" hidden></div>
+
+  <script src="./api-tester-core.js"></script>
+  <script>
+    'use strict';
+    const byId = id => document.getElementById(id);
+    const STORAGE_SAVED_KEY = 'glimmer_api_saved_v1';
+    const STORAGE_HISTORY_KEY = 'glimmer_api_history_v1';
+
+    const state = {
+      method: 'POST',
+      url: 'http://10.79.7.101:32216/lmdmapi/network/getProxyNetworkByIds',
+      params: [],
+      headers: [{ enabled: true, key: 'Content-Type', value: 'application/json', desc: '' }],
+      cookies: [],
+      auth: { type: 'none', token: '', username: '', password: '', apiKeyName: '', apiKeyValue: '', apiKeyIn: 'header' },
+      bodyType: 'json',
+      bodyText: '[1000117, 1000035, 1000138, 1000113, 1000109, 1000124]',
+      graphqlVariables: '',
+      formData: [],
+      urlEncoded: [],
+      binaryFile: null,
+      settings: { timeoutMs: 30000, credentials: 'same-origin', redirect: 'follow', proxyPrefix: '' },
+      response: null,
+      resMode: 'pretty',
+      resFormat: 'json',
+      searchKeyword: '',
+      curlDialect: 'auto',
+      codeTarget: 'bash',
+      drawerTab: 'saved',
+      abortController: null,
+      logs: []
+    };
+
+    const formFiles = new WeakMap();
+
+    /* -------------------- 工具函数 -------------------- */
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    let toastTimer = null;
+    function showToast(msg) {
+      const el = byId('toast');
+      el.textContent = msg;
+      el.hidden = false;
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => { el.hidden = true; }, 2200);
+    }
+
+    async function copyText(text, okMsg = '已复制到剪贴板') {
+      try {
+        await navigator.clipboard.writeText(text);
+        showToast(okMsg);
+      } catch {
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        ta.remove();
+        showToast(okMsg);
+      }
+    }
+
+    function addLog(level, message) {
+      const now = new Date();
+      const time = now.toTimeString().slice(0, 8) + '.' + String(now.getMilliseconds()).padStart(3, '0');
+      state.logs.push({ time, level, message });
+      if (state.logs.length > 200) state.logs.shift();
+      renderConsole();
+    }
+
+    function renderConsole() {
+      const el = byId('console-list');
+      if (!state.logs.length) {
+        el.innerHTML = '<div class="res-empty">暂无请求日志</div>';
+        return;
+      }
+      el.innerHTML = state.logs.map(item =>
+        `<div class="log-row"><span class="log-time">${escapeHtml(item.time)}</span><span class="log-lvl ${item.level}">${item.level}</span><span class="log-msg">${escapeHtml(item.message)}</span></div>`
+      ).join('');
+      el.scrollTop = el.scrollHeight;
+    }
+
+    /* -------------------- 渲染同步 -------------------- */
+    function updateMethodStyle() {
+      const sel = byId('method-select');
+      sel.value = state.method;
+      sel.className = `method-select method-${state.method}`;
+    }
+
+    function updateBadges() {
+      const activeParams = state.params.filter(p => p.enabled !== false && p.key.trim()).length;
+      const pBadge = byId('badge-params');
+      pBadge.textContent = String(activeParams);
+      pBadge.hidden = activeParams === 0;
+
+      const activeHeaders = state.headers.filter(h => h.enabled !== false && h.key.trim()).length;
+      const hBadge = byId('badge-headers');
+      hBadge.textContent = String(activeHeaders);
+      hBadge.hidden = activeHeaders === 0;
+
+      const activeCookies = state.cookies.filter(c => c.enabled !== false && c.key.trim()).length;
+      const cBadge = byId('badge-cookies');
+      cBadge.textContent = String(activeCookies);
+      cBadge.hidden = activeCookies === 0;
+
+      const bBadge = byId('badge-body');
+      let hasBody = false;
+      if (state.bodyType === 'json' || state.bodyType === 'xml' || state.bodyType === 'text' || state.bodyType === 'graphql') {
+        hasBody = state.bodyText.trim().length > 0;
+      } else if (state.bodyType === 'form-data') {
+        hasBody = state.formData.some(i => i.enabled !== false && i.key.trim());
+      } else if (state.bodyType === 'urlencoded') {
+        hasBody = state.urlEncoded.some(i => i.enabled !== false && i.key.trim());
+      } else if (state.bodyType === 'binary') {
+        hasBody = !!state.binaryFile;
+      }
+      bBadge.hidden = !hasBody;
+      bBadge.textContent = '1';
+
+      byId('dot-auth').hidden = state.auth.type === 'none';
+    }
+
+    function updateLineGutter() {
+      const ta = byId('body-textarea');
+      const gutter = byId('body-gutter');
+      const lines = Math.max(1, ta.value.split('\n').length);
+      let nums = '';
+      for (let i = 1; i <= lines; i++) nums += (i === 1 ? '' : '\n') + i;
+      gutter.textContent = nums;
+      gutter.scrollTop = ta.scrollTop;
+      validateJsonHint();
+    }
+
+    function validateJsonHint() {
+      const status = byId('json-status');
+      if (state.bodyType !== 'json' || !state.bodyText.trim()) {
+        status.textContent = '';
+        status.className = 'json-status';
+        return;
+      }
+      try {
+        JSON.parse(state.bodyText);
+        status.textContent = 'JSON 格式有效';
+        status.className = 'json-status ok';
+      } catch (err) {
+        status.textContent = 'JSON 语法有误';
+        status.className = 'json-status err';
+      }
+    }
+
+    /* -------------------- Key-Value 表格渲染 -------------------- */
+    function renderKvTable(tbodyId, list, onChange, withType = false) {
+      const tbody = byId(tbodyId);
+      tbody.innerHTML = '';
+
+      // 保证末尾始终有一行空白方便继续输入
+      const rows = list.length ? list : [{ enabled: true, key: '', value: '', desc: '', type: 'text' }];
+      if (!list.length) list.push(rows[0]);
+
+      list.forEach((item, idx) => {
+        const tr = document.createElement('tr');
+
+        const tdCheck = document.createElement('td');
+        tdCheck.className = 'col-check';
+        const cb = document.createElement('input');
+        cb.type = 'checkbox';
+        cb.checked = item.enabled !== false;
+        cb.addEventListener('change', () => { item.enabled = cb.checked; onChange(); });
+        tdCheck.appendChild(cb);
+        tr.appendChild(tdCheck);
+
+        const tdKey = document.createElement('td');
+        const keyInput = document.createElement('input');
+        keyInput.className = 'kv-input';
+        keyInput.placeholder = 'Key';
+        keyInput.value = item.key || '';
+        keyInput.spellcheck = false;
+        keyInput.addEventListener('input', () => {
+          item.key = keyInput.value;
+          ensureTrailingRow(list, idx, tbodyId, onChange, withType);
+          onChange();
+        });
+        tdKey.appendChild(keyInput);
+        tr.appendChild(tdKey);
+
+        if (withType) {
+          const tdType = document.createElement('td');
+          tdType.className = 'col-type';
+          const sel = document.createElement('select');
+          sel.className = 'kv-select';
+          sel.innerHTML = '<option value="text">Text</option><option value="file">File</option>';
+          sel.value = item.type === 'file' ? 'file' : 'text';
+          sel.addEventListener('change', () => {
+            item.type = sel.value;
+            renderKvTable(tbodyId, list, onChange, withType);
+            onChange();
+          });
+          tdType.appendChild(sel);
+          tr.appendChild(tdType);
+        }
+
+        const tdVal = document.createElement('td');
+        if (withType && item.type === 'file') {
+          const fileInput = document.createElement('input');
+          fileInput.type = 'file';
+          fileInput.style.cssText = 'font-size:11px;padding:4px 6px;width:100%;';
+          fileInput.addEventListener('change', () => {
+            const f = fileInput.files && fileInput.files[0];
+            if (f) {
+              formFiles.set(item, f);
+              item.value = f.name;
+              onChange();
+            }
+          });
+          tdVal.appendChild(fileInput);
+        } else {
+          const valInput = document.createElement('input');
+          valInput.className = 'kv-input';
+          valInput.placeholder = 'Value';
+          valInput.value = item.value || '';
+          valInput.spellcheck = false;
+          valInput.addEventListener('input', () => {
+            item.value = valInput.value;
+            ensureTrailingRow(list, idx, tbodyId, onChange, withType);
+            onChange();
+          });
+          tdVal.appendChild(valInput);
+        }
+        tr.appendChild(tdVal);
+
+        const tdDesc = document.createElement('td');
+        const descInput = document.createElement('input');
+        descInput.className = 'kv-input';
+        descInput.placeholder = '说明';
+        descInput.value = item.desc || '';
+        descInput.addEventListener('input', () => { item.desc = descInput.value; });
+        tdDesc.appendChild(descInput);
+        tr.appendChild(tdDesc);
+
+        const tdAct = document.createElement('td');
+        tdAct.className = 'col-act';
+        const delBtn = document.createElement('button');
+        delBtn.type = 'button';
+        delBtn.className = 'row-del';
+        delBtn.title = '删除行';
+        delBtn.textContent = '×';
+        delBtn.addEventListener('click', () => {
+          list.splice(idx, 1);
+          renderKvTable(tbodyId, list, onChange, withType);
+          onChange();
+        });
+        tdAct.appendChild(delBtn);
+        tr.appendChild(tdAct);
+
+        tbody.appendChild(tr);
+      });
+    }
+
+    function ensureTrailingRow(list, idx, tbodyId, onChange, withType) {
+      if (idx === list.length - 1 && (list[idx].key || list[idx].value)) {
+        list.push({ enabled: true, key: '', value: '', desc: '', type: 'text' });
+        const focusEl = document.activeElement;
+        const pos = focusEl && typeof focusEl.selectionStart === 'number' ? focusEl.selectionStart : null;
+        const tdIndex = focusEl && focusEl.closest('td') ? [...focusEl.closest('tr').children].indexOf(focusEl.closest('td')) : -1;
+        renderKvTable(tbodyId, list, onChange, withType);
+        if (tdIndex >= 0) {
+          const targetRow = byId(tbodyId).children[idx];
+          const targetInput = targetRow && targetRow.children[tdIndex] && targetRow.children[tdIndex].querySelector('input');
+          if (targetInput) {
+            targetInput.focus();
+            if (pos !== null) targetInput.setSelectionRange(pos, pos);
+          }
+        }
+      }
+    }
+
+    function syncUrlFromParams() {
+      const nextUrl = ApiTesterCore.buildUrlWithParams(state.url, state.params);
+      if (nextUrl) {
+        state.url = nextUrl;
+        byId('url-input').value = nextUrl;
+      }
+      updateBadges();
+    }
+
+    function syncParamsFromUrl() {
+      const parsed = ApiTesterCore.parseQueryParams(state.url);
+      state.params = parsed.params.length ? [...parsed.params, { enabled: true, key: '', value: '', desc: '' }] : [];
+      renderKvTable('params-tbody', state.params, syncUrlFromParams);
+      updateBadges();
+    }
+
+    /* -------------------- Body 视图切换 -------------------- */
+    function renderBodyView() {
+      const type = state.bodyType;
+      for (const pill of document.querySelectorAll('#body-pills .body-pill')) {
+        pill.classList.toggle('active', pill.dataset.bodyType === type);
+      }
+
+      const isText = ['json', 'xml', 'text'].includes(type);
+      byId('body-none-view').hidden = type !== 'none';
+      byId('body-text-view').hidden = !isText;
+      byId('body-text-tools').hidden = !isText;
+      byId('body-form-view').hidden = type !== 'form-data';
+      byId('body-urlencoded-view').hidden = type !== 'urlencoded';
+      byId('body-binary-view').hidden = type !== 'binary';
+      byId('body-graphql-view').hidden = type !== 'graphql';
+
+      byId('body-format-btn').hidden = type !== 'json';
+      byId('body-minify-btn').hidden = type !== 'json';
+
+      if (isText) {
+        byId('body-textarea').value = state.bodyText;
+        updateLineGutter();
+      } else if (type === 'graphql') {
+        byId('gql-query').value = state.bodyText;
+        byId('gql-vars').value = state.graphqlVariables;
+      } else if (type === 'form-data') {
+        renderKvTable('form-tbody', state.formData, updateBadges, true);
+      } else if (type === 'urlencoded') {
+        renderKvTable('urlencoded-tbody', state.urlEncoded, updateBadges);
+      }
+      updateBadges();
+    }
+
+    function renderAuthView() {
+      const t = state.auth.type;
+      byId('auth-type').value = t;
+      byId('auth-bearer-fields').hidden = t !== 'bearer';
+      byId('auth-basic-fields').hidden = t !== 'basic';
+      byId('auth-apikey-fields').hidden = t !== 'apikey';
+
+      byId('auth-token').value = state.auth.token || '';
+      byId('auth-user').value = state.auth.username || '';
+      byId('auth-pass').value = state.auth.password || '';
+      byId('auth-apikey-name').value = state.auth.apiKeyName || '';
+      byId('auth-apikey-val').value = state.auth.apiKeyValue || '';
+      byId('auth-apikey-in').value = state.auth.apiKeyIn || 'header';
+      updateBadges();
+    }
+
+    function renderAllRequestState() {
+      updateMethodStyle();
+      byId('url-input').value = state.url;
+      renderKvTable('params-tbody', state.params, syncUrlFromParams);
+      renderKvTable('headers-tbody', state.headers, updateBadges);
+      renderKvTable('cookies-tbody', state.cookies, updateBadges);
+      renderBodyView();
+      renderAuthView();
+      byId('set-timeout').value = state.settings.timeoutMs;
+      byId('set-credentials').value = state.settings.credentials;
+      byId('set-redirect').value = state.settings.redirect;
+      byId('set-proxy').value = state.settings.proxyPrefix;
+      updateBadges();
+    }
+
+    /* -------------------- 导入 cURL -------------------- */
+    function openCurlModal(prefill = '') {
+      byId('curl-error').textContent = '';
+      if (prefill) byId('curl-input').value = prefill;
+      updateCurlDetectedBadge();
+      byId('curl-modal').hidden = false;
+      byId('curl-input').focus();
+    }
+
+    function updateCurlDetectedBadge() {
+      const val = byId('curl-input').value.trim();
+      const tag = byId('curl-detected-tag');
+      if (!val) {
+        tag.textContent = '等待粘贴';
+        return;
+      }
+      if (state.curlDialect !== 'auto') {
+        tag.textContent = state.curlDialect === 'cmd' ? '手动：Windows CMD' : '手动：Bash';
+        return;
+      }
+      const detected = ApiTesterCore.detectCurlDialect(val);
+      tag.textContent = detected === 'cmd' ? '自动识别：Windows CMD' : '自动识别：Bash';
+    }
+
+    function applyParsedCurl(parsed) {
+      state.method = parsed.method;
+      state.url = parsed.url;
+      state.params = parsed.params.length ? [...parsed.params, { enabled: true, key: '', value: '', desc: '' }] : [];
+      state.headers = parsed.headers.length ? [...parsed.headers, { enabled: true, key: '', value: '', desc: '' }] : [];
+      state.cookies = parsed.cookies.length ? [...parsed.cookies, { enabled: true, key: '', value: '', desc: '' }] : [];
+      state.auth = parsed.auth;
+      state.bodyType = parsed.bodyType;
+      state.bodyText = parsed.bodyText || '';
+      state.formData = parsed.formData.length ? [...parsed.formData, { enabled: true, key: '', value: '', desc: '', type: 'text' }] : [];
+      state.urlEncoded = parsed.urlEncoded.length ? [...parsed.urlEncoded, { enabled: true, key: '', value: '', desc: '' }] : [];
+      if (parsed.timeoutMs) state.settings.timeoutMs = parsed.timeoutMs;
+
+      renderAllRequestState();
+      addLog('INFO', `已导入 cURL (${parsed.dialect === 'cmd' ? 'Windows CMD' : 'Bash'}) → ${parsed.method} ${parsed.url}`);
+      showToast(`导入成功（${parsed.dialect === 'cmd' ? 'Windows CMD' : 'Bash'}）`);
+    }
+
+    /* -------------------- 发送请求 -------------------- */
+    async function sendRequest() {
+      if (state.abortController) {
+        state.abortController.abort();
+        state.abortController = null;
+        setSendingUI(false);
+        addLog('WARN', '已手动取消请求');
+        return;
+      }
+
+      const snap = ApiTesterCore.buildRequestSnapshot(state);
+      if (!snap.url) {
+        showToast('请输入请求 URL');
+        byId('url-input').focus();
+        return;
+      }
+
+      let requestUrl = snap.url;
+      if (!/^https?:\/\//i.test(requestUrl)) {
+        requestUrl = 'http://' + requestUrl;
+      }
+      const proxyPrefix = (state.settings.proxyPrefix || '').trim();
+      const fetchUrl = proxyPrefix ? proxyPrefix + requestUrl : requestUrl;
+
+      // 填充「实际请求」面板
+      const actualLines = [`${snap.method} ${fetchUrl}`];
+      if (proxyPrefix) actualLines.push(`# Target URL: ${requestUrl}`);
+      actualLines.push('');
+      actualLines.push('--- Headers ---');
+      for (const h of snap.headers) actualLines.push(`${h.key}: ${h.value}`);
+      if (snap.cookieHeader) actualLines.push(`Cookie: ${snap.cookieHeader}  (浏览器 fetch 受安全策略限制可能无法手动写入)`);
+      if (snap.bodyPreview) {
+        actualLines.push('');
+        actualLines.push('--- Body ---');
+        actualLines.push(snap.bodyPreview);
+      }
+      byId('actual-req-view').textContent = actualLines.join('\n');
+
+      // 构造 fetch options
+      const fetchHeaders = new Headers();
+      for (const h of snap.headers) {
+        try {
+          // form-data 让浏览器自动生成 multipart boundary
+          if (snap.bodyType === 'form-data' && h.key.toLowerCase() === 'content-type') continue;
+          fetchHeaders.append(h.key, h.value);
+        } catch {
+          addLog('WARN', `浏览器忽略了受限请求头: ${h.key}`);
+        }
+      }
+
+      let body = undefined;
+      if (!['GET', 'HEAD'].includes(snap.method) && snap.bodyType !== 'none') {
+        if (snap.bodyType === 'form-data') {
+          const fd = new FormData();
+          for (const item of state.formData) {
+            if (!item || item.enabled === false || !item.key.trim()) continue;
+            if (item.type === 'file') {
+              const f = formFiles.get(item);
+              if (f) fd.append(item.key, f, f.name);
+            } else {
+              fd.append(item.key, item.value ?? '');
+            }
+          }
+          body = fd;
+        } else if (snap.bodyType === 'binary') {
+          body = state.binaryFile || undefined;
+        } else if (typeof snap.bodyPayload === 'string') {
+          body = snap.bodyPayload;
+        }
+      }
+
+      const controller = new AbortController();
+      state.abortController = controller;
+      const timeoutMs = Number(state.settings.timeoutMs) || 30000;
+      const timer = setTimeout(() => controller.abort('timeout'), timeoutMs);
+
+      setSendingUI(true);
+      byId('res-empty').hidden = true;
+      byId('res-error-card').hidden = true;
+      addLog('INFO', `发送 ${snap.method} ${fetchUrl}`);
+      saveToHistory(snap);
+
+      const start = performance.now();
+      try {
+        const res = await fetch(fetchUrl, {
+          method: snap.method,
+          headers: fetchHeaders,
+          body,
+          credentials: state.settings.credentials || 'same-origin',
+          redirect: state.settings.redirect || 'follow',
+          signal: controller.signal
+        });
+
+        const duration = Math.round(performance.now() - start);
+        const contentType = res.headers.get('content-type') || '';
+        const headersArr = [];
+        const cookiesArr = [];
+        res.headers.forEach((v, k) => {
+          headersArr.push({ key: k, value: v });
+          if (k.toLowerCase() === 'set-cookie') cookiesArr.push(v);
+        });
+
+        const buf = await res.arrayBuffer();
+        const sizeBytes = buf.byteLength;
+        let text = '';
+        let imageUrl = '';
+
+        if (/^image\//i.test(contentType)) {
+          const blob = new Blob([buf], { type: contentType });
+          imageUrl = URL.createObjectURL(blob);
+          text = `[Binary Image: ${contentType}, ${ApiTesterCore.formatBytes(sizeBytes)}]`;
+        } else {
+          text = new TextDecoder('utf-8', { fatal: false }).decode(buf);
+        }
+
+        // 自动识别响应格式
+        let autoFmt = 'text';
+        if (contentType.includes('json') || isValidJson(text)) autoFmt = 'json';
+        else if (contentType.includes('xml') || contentType.includes('html')) autoFmt = 'xml';
+
+        state.response = {
+          status: res.status,
+          statusText: res.statusText,
+          duration,
+          sizeBytes,
+          contentType,
+          headers: headersArr,
+          cookies: cookiesArr,
+          text,
+          imageUrl
+        };
+        state.resFormat = autoFmt;
+        byId('res-format-select').value = autoFmt;
+
+        addLog(res.ok ? 'OK' : 'WARN', `响应 ${res.status} ${res.statusText || ''} · ${duration}ms · ${ApiTesterCore.formatBytes(sizeBytes)}`);
+        renderResponse();
+      } catch (err) {
+        const duration = Math.round(performance.now() - start);
+        const isTimeout = err === 'timeout' || (err && err.name === 'AbortError');
+        const msg = isTimeout ? `请求超时（>${timeoutMs}ms）或已取消` : (err && err.message ? err.message : String(err));
+        addLog('ERROR', `请求失败 (${duration}ms): ${msg}`);
+        renderRequestError(msg, requestUrl, duration);
+      } finally {
+        clearTimeout(timer);
+        state.abortController = null;
+        setSendingUI(false);
+      }
+    }
+
+    function setSendingUI(loading) {
+      const btn = byId('send-btn');
+      if (loading) {
+        btn.textContent = '取消';
+        btn.classList.remove('primary');
+        btn.classList.add('danger');
+        byId('res-status').textContent = '请求中...';
+        byId('res-status').className = 'status-pill';
+      } else {
+        btn.textContent = '发送';
+        btn.classList.remove('danger');
+        btn.classList.add('primary');
+      }
+    }
+
+    function isValidJson(text) {
+      const t = String(text || '').trim();
+      if (!t || (!t.startsWith('{') && !t.startsWith('['))) return false;
+      try { JSON.parse(t); return true; } catch { return false; }
+    }
+
+    /* -------------------- 响应渲染与语法高亮 -------------------- */
+    function renderResponse() {
+      const r = state.response;
+      if (!r) return;
+
+      const pill = byId('res-status');
+      pill.textContent = `${r.status}${r.statusText ? ' ' + r.statusText : ''}`;
+      pill.className = 'status-pill ' + (r.status < 300 ? 's2xx' : r.status < 400 ? 's3xx' : r.status < 500 ? 's4xx' : 's5xx');
+      byId('res-time').textContent = `${r.duration}ms`;
+      byId('res-size').textContent = ApiTesterCore.formatBytes(r.sizeBytes);
+
+      const hBadge = byId('badge-res-header');
+      hBadge.textContent = String(r.headers.length);
+      hBadge.hidden = r.headers.length === 0;
+
+      const cBadge = byId('badge-res-cookie');
+      cBadge.textContent = String(r.cookies.length);
+      cBadge.hidden = r.cookies.length === 0;
+
+      // Header 表格
+      byId('res-header-wrap').innerHTML = r.headers.length
+        ? `<table class="kv-table"><thead><tr><th style="width:34%">Header 名称</th><th>值</th></tr></thead><tbody>${
+            r.headers.map(h => `<tr><td style="padding:7px 10px;font-family:var(--mono);font-size:12px;font-weight:600;">${escapeHtml(h.key)}</td><td style="padding:7px 10px;font-family:var(--mono);font-size:12px;word-break:break-all;">${escapeHtml(h.value)}</td></tr>`).join('')
+          }</tbody></table>`
+        : '<div class="res-empty">无可读取的响应头</div>';
+
+      // Cookie 列表
+      byId('res-cookie-wrap').innerHTML = r.cookies.length
+        ? `<table class="kv-table"><thead><tr><th>Set-Cookie</th></tr></thead><tbody>${
+            r.cookies.map(c => `<tr><td style="padding:7px 10px;font-family:var(--mono);font-size:12px;word-break:break-all;">${escapeHtml(c)}</td></tr>`).join('')
+          }</tbody></table>`
+        : '<div class="res-empty">暂无可读的响应 Cookie（浏览器安全策略通常会隐藏跨域响应的 Set-Cookie 头）</div>';
+
+      renderResponseBody();
+    }
+
+    function renderResponseBody() {
+      const r = state.response;
+      if (!r) return;
+
+      byId('res-empty').hidden = true;
+      byId('res-error-card').hidden = true;
+      byId('res-pretty-view').hidden = state.resMode !== 'pretty';
+      byId('res-raw-view').hidden = state.resMode !== 'raw';
+      byId('res-preview-frame').hidden = state.resMode !== 'preview';
+
+      if (state.resMode === 'raw') {
+        byId('res-raw-view').textContent = r.text;
+        return;
+      }
+
+      if (state.resMode === 'preview') {
+        const frame = byId('res-preview-frame');
+        if (r.imageUrl) {
+          frame.srcdoc = `<!doctype html><html><body style="margin:16px;display:grid;place-items:center;background:#f8f9fc;"><img src="${r.imageUrl}" style="max-width:100%;height:auto;border-radius:8px;"></body></html>`;
+        } else if (r.contentType.includes('html')) {
+          frame.srcdoc = r.text;
+        } else {
+          frame.srcdoc = `<!doctype html><html><body style="margin:14px;font:13px/1.6 monospace;white-space:pre-wrap;color:#222;">${escapeHtml(r.text)}</body></html>`;
+        }
+        return;
+      }
+
+      // Pretty 模式
+      let formatted = r.text;
+      if (state.resFormat === 'json') {
+        try { formatted = JSON.stringify(JSON.parse(r.text), null, 2); } catch { /* 保留原文本 */ }
+      }
+
+      const keyword = state.searchKeyword.trim();
+      const lines = formatted.split('\n');
+      const allowHighlight = formatted.length < 300000;
+      let hitCount = 0;
+
+      const htmlRows = lines.map((line, idx) => {
+        let cellHtml = allowHighlight && state.resFormat === 'json'
+          ? highlightJsonLine(line)
+          : escapeHtml(line);
+
+        if (keyword) {
+          const res = highlightSearchText(cellHtml, keyword);
+          cellHtml = res.html;
+          hitCount += res.count;
+        }
+        return `<tr><td class="res-ln">${idx + 1}</td><td class="res-line">${cellHtml || ' '}</td></tr>`;
+      }).join('');
+
+      byId('res-pretty-view').innerHTML = `<table class="res-code-table"><tbody>${htmlRows}</tbody></table>`;
+      byId('res-search-count').textContent = keyword ? `${hitCount} 处` : '0';
+    }
+
+    function highlightJsonLine(line) {
+      const escaped = escapeHtml(line);
+      return escaped.replace(
+        /(&quot;(?:\\u[0-9a-fA-F]{4}|\\[^u]|[^\\&]|&(?!quot;))*&quot;(\s*:)?|\b(?:true|false)\b|\bnull\b|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)/g,
+        (match, _g1, isKey) => {
+          if (match.startsWith('&quot;')) {
+            return isKey ? `<span class="tok-key">${match}</span>` : `<span class="tok-str">${match}</span>`;
+          }
+          if (match === 'true' || match === 'false') return `<span class="tok-bool">${match}</span>`;
+          if (match === 'null') return `<span class="tok-null">${match}</span>`;
+          return `<span class="tok-num">${match}</span>`;
+        }
+      );
+    }
+
+    function highlightSearchText(html, keyword) {
+      const escapedKw = escapeHtml(keyword).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+      if (!escapedKw) return { html, count: 0 };
+      const re = new RegExp(`(${escapedKw})`, 'gi');
+      let count = 0;
+      // 只在标签外替换，避免破坏 span 标签
+      const out = html.replace(/(<[^>]+>)|([^<]+)/g, (m, tag, text) => {
+        if (tag) return tag;
+        return text.replace(re, hit => {
+          count++;
+          return `<mark class="tok-hit">${hit}</mark>`;
+        });
+      });
+      return { html: out, count };
+    }
+
+    function renderRequestError(message, targetUrl, duration) {
+      const pill = byId('res-status');
+      pill.textContent = '请求失败';
+      pill.className = 'status-pill serr';
+      byId('res-time').textContent = `${duration}ms`;
+      byId('res-size').textContent = '--';
+
+      byId('res-pretty-view').hidden = true;
+      byId('res-raw-view').hidden = true;
+      byId('res-preview-frame').hidden = true;
+
+      const isMixed = location.protocol === 'https:' && /^http:\/\//i.test(targetUrl);
+      const card = byId('res-error-card');
+      card.innerHTML = `
+        <h4>无法获取响应：${escapeHtml(message)}</h4>
+        <div>常见排查原因：</div>
+        <ul>
+          ${isMixed ? '<li><strong>混合内容拦截</strong>：当前页面为 HTTPS，浏览器禁止直接请求 HTTP 内网地址（如 <code>' + escapeHtml(targetUrl) + '</code>）。</li>' : ''}
+          <li><strong>CORS 跨域限制</strong>：目标接口未返回 <code>Access-Control-Allow-Origin</code> 响应头。</li>
+          <li><strong>网络或端口不可达</strong>：目标服务未启动、内网 VPN 未连接或超时。</li>
+        </ul>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button class="btn-sm" type="button" id="err-copy-bash">复制为 cURL (Bash)</button>
+          <button class="btn-sm" type="button" id="err-copy-cmd">复制为 cURL (Windows CMD)</button>
+        </div>
+      `;
+      card.hidden = false;
+      byId('err-copy-bash').addEventListener('click', () => copyText(ApiTesterCore.generateCode(state, 'bash'), '已复制 cURL (Bash)'));
+      byId('err-copy-cmd').addEventListener('click', () => copyText(ApiTesterCore.generateCode(state, 'cmd'), '已复制 cURL (Windows CMD)'));
+    }
+
+    /* -------------------- 本地保存与历史记录 -------------------- */
+    function loadList(key) {
+      try { return JSON.parse(localStorage.getItem(key) || '[]'); } catch { return []; }
+    }
+    function saveList(key, arr) {
+      try { localStorage.setItem(key, JSON.stringify(arr)); } catch { /* 忽略配额错误 */ }
+    }
+
+    function snapshotForStore(name) {
+      return {
+        id: Date.now() + '_' + Math.random().toString(36).slice(2, 7),
+        name,
+        method: state.method,
+        url: state.url,
+        params: state.params.filter(p => p.key || p.value),
+        headers: state.headers.filter(h => h.key || h.value),
+        cookies: state.cookies.filter(c => c.key || c.value),
+        auth: { ...state.auth },
+        bodyType: state.bodyType,
+        bodyText: state.bodyText,
+        graphqlVariables: state.graphqlVariables,
+        urlEncoded: state.urlEncoded.filter(u => u.key || u.value),
+        savedAt: new Date().toLocaleString()
+      };
+    }
+
+    function saveCurrentRequest() {
+      const defaultName = (state.url.split('?')[0].split('/').filter(Boolean).pop() || '未命名接口');
+      const name = window.prompt('为当前接口起个名字：', defaultName);
+      if (name === null) return;
+      const list = loadList(STORAGE_SAVED_KEY);
+      list.unshift(snapshotForStore(name.trim() || defaultName));
+      saveList(STORAGE_SAVED_KEY, list.slice(0, 60));
+      renderDrawer();
+      showToast('已保存到本地接口列表');
+    }
+
+    function saveToHistory(snap) {
+      const list = loadList(STORAGE_HISTORY_KEY);
+      const name = snap.url.split('?')[0].split('/').filter(Boolean).pop() || snap.url;
+      list.unshift(snapshotForStore(name));
+      saveList(STORAGE_HISTORY_KEY, list.slice(0, 30));
+      if (!byId('drawer').hidden) renderDrawer();
+    }
+
+    function loadSavedItem(item) {
+      state.method = item.method || 'GET';
+      state.url = item.url || '';
+      state.params = item.params ? [...item.params, { enabled: true, key: '', value: '', desc: '' }] : [];
+      state.headers = item.headers ? [...item.headers, { enabled: true, key: '', value: '', desc: '' }] : [];
+      state.cookies = item.cookies ? [...item.cookies, { enabled: true, key: '', value: '', desc: '' }] : [];
+      state.auth = item.auth || { type: 'none' };
+      state.bodyType = item.bodyType || 'none';
+      state.bodyText = item.bodyText || '';
+      state.graphqlVariables = item.graphqlVariables || '';
+      state.urlEncoded = item.urlEncoded ? [...item.urlEncoded, { enabled: true, key: '', value: '', desc: '' }] : [];
+      renderAllRequestState();
+      showToast(`已载入：${item.name}`);
+    }
+
+    function renderDrawer() {
+      const isSaved = state.drawerTab === 'saved';
+      const key = isSaved ? STORAGE_SAVED_KEY : STORAGE_HISTORY_KEY;
+      const list = loadList(key);
+      const box = byId('drawer-list');
+
+      if (!list.length) {
+        box.innerHTML = `<div class="drawer-empty">${isSaved ? '暂无保存的接口<br>点击右上角「保存」收纳常用接口' : '暂无发送历史'}</div>`;
+        return;
+      }
+
+      box.innerHTML = '';
+      list.forEach((item, idx) => {
+        const el = document.createElement('div');
+        el.className = 'saved-item';
+        el.innerHTML = `
+          <span class="saved-method method-${escapeHtml(item.method)}">${escapeHtml(item.method)}</span>
+          <div class="saved-meta">
+            <div class="saved-name">${escapeHtml(item.name)}</div>
+            <div class="saved-url">${escapeHtml(item.url)}</div>
+          </div>
+          <button class="saved-del" type="button" title="删除">×</button>
+        `;
+        el.addEventListener('click', e => {
+          if (e.target.closest('.saved-del')) {
+            list.splice(idx, 1);
+            saveList(key, list);
+            renderDrawer();
+            return;
+          }
+          loadSavedItem(item);
+        });
+        box.appendChild(el);
+      });
+    }
+
+    /* -------------------- 事件绑定 -------------------- */
+    // 请求方法 & URL
+    byId('method-select').addEventListener('change', e => {
+      state.method = e.target.value;
+      updateMethodStyle();
+    });
+    byId('url-input').addEventListener('input', e => {
+      state.url = e.target.value;
+      syncParamsFromUrl();
+    });
+    // 直接在 URL 输入框粘贴 curl 命令时，自动弹出导入弹窗并解析
+    byId('url-input').addEventListener('paste', e => {
+      const pasted = (e.clipboardData || window.clipboardData).getData('text');
+      if (pasted && /^\s*curl(\.exe)?\s+/i.test(pasted)) {
+        e.preventDefault();
+        openCurlModal(pasted);
+      }
+    });
+
+    // 发送、导入、保存
+    byId('send-btn').addEventListener('click', sendRequest);
+    byId('import-curl-btn').addEventListener('click', () => openCurlModal());
+    byId('save-btn').addEventListener('click', saveCurrentRequest);
+
+    // 快捷键 Ctrl+Enter 发送
+    document.addEventListener('keydown', e => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+        if (!byId('curl-modal').hidden) {
+          byId('confirm-curl-btn').click();
+        } else {
+          sendRequest();
+        }
+      } else if (e.key === 'Escape') {
+        byId('curl-modal').hidden = true;
+        byId('code-modal').hidden = true;
+      }
+    });
+
+    // 侧栏抽屉
+    byId('toggle-drawer').addEventListener('click', () => {
+      const drawer = byId('drawer');
+      drawer.hidden = !drawer.hidden;
+      if (!drawer.hidden) renderDrawer();
+    });
+    byId('drawer-close').addEventListener('click', () => { byId('drawer').hidden = true; });
+    for (const btn of document.querySelectorAll('.drawer-tab')) {
+      btn.addEventListener('click', () => {
+        state.drawerTab = btn.dataset.drawer;
+        document.querySelectorAll('.drawer-tab').forEach(b => b.classList.toggle('active', b === btn));
+        renderDrawer();
+      });
+    }
+
+    // 请求标签页切换
+    for (const tab of document.querySelectorAll('#req-tabs .tab-btn')) {
+      tab.addEventListener('click', () => {
+        const target = tab.dataset.reqTab;
+        document.querySelectorAll('#req-tabs .tab-btn').forEach(b => b.classList.toggle('active', b === tab));
+        document.querySelectorAll('.req-panel').forEach(p => { p.hidden = p.dataset.reqPanel !== target; });
+      });
+    }
+
+    // 响应标签页切换
+    for (const tab of document.querySelectorAll('#res-tabs .tab-btn')) {
+      tab.addEventListener('click', () => {
+        const target = tab.dataset.resTab;
+        document.querySelectorAll('#res-tabs .tab-btn').forEach(b => b.classList.toggle('active', b === tab));
+        document.querySelectorAll('.res-panel').forEach(p => { p.hidden = p.dataset.resPanel !== target; });
+      });
+    }
+
+    // Body 类型切换
+    for (const pill of document.querySelectorAll('#body-pills .body-pill')) {
+      pill.addEventListener('click', () => {
+        state.bodyType = pill.dataset.bodyType;
+        renderBodyView();
+      });
+    }
+
+    // Body 编辑器
+    const bodyTextarea = byId('body-textarea');
+    bodyTextarea.addEventListener('input', () => {
+      state.bodyText = bodyTextarea.value;
+      updateLineGutter();
+      updateBadges();
+    });
+    bodyTextarea.addEventListener('scroll', () => {
+      byId('body-gutter').scrollTop = bodyTextarea.scrollTop;
+    });
+    byId('body-format-btn').addEventListener('click', () => {
+      if (!state.bodyText.trim()) return;
+      try {
+        state.bodyText = JSON.stringify(JSON.parse(state.bodyText), null, 2);
+        bodyTextarea.value = state.bodyText;
+        updateLineGutter();
+        showToast('JSON 已格式化');
+      } catch (err) {
+        showToast('JSON 格式有误，无法格式化');
+      }
+    });
+    byId('body-minify-btn').addEventListener('click', () => {
+      if (!state.bodyText.trim()) return;
+      try {
+        state.bodyText = JSON.stringify(JSON.parse(state.bodyText));
+        bodyTextarea.value = state.bodyText;
+        updateLineGutter();
+        showToast('JSON 已压缩');
+      } catch {
+        showToast('JSON 格式有误，无法压缩');
+      }
+    });
+    byId('body-clear-btn').addEventListener('click', () => {
+      state.bodyText = '';
+      bodyTextarea.value = '';
+      updateLineGutter();
+      updateBadges();
+    });
+
+    byId('gql-query').addEventListener('input', e => { state.bodyText = e.target.value; updateBadges(); });
+    byId('gql-vars').addEventListener('input', e => { state.graphqlVariables = e.target.value; });
+    byId('binary-file-input').addEventListener('change', e => {
+      const f = e.target.files && e.target.files[0];
+      state.binaryFile = f || null;
+      byId('binary-file-info').textContent = f ? `${f.name} (${ApiTesterCore.formatBytes(f.size)})` : '未选择二进制文件';
+      updateBadges();
+    });
+
+    // 表格添加按钮
+    byId('add-param-btn').addEventListener('click', () => {
+      state.params.push({ enabled: true, key: '', value: '', desc: '' });
+      renderKvTable('params-tbody', state.params, syncUrlFromParams);
+    });
+    byId('add-header-btn').addEventListener('click', () => {
+      state.headers.push({ enabled: true, key: '', value: '', desc: '' });
+      renderKvTable('headers-tbody', state.headers, updateBadges);
+    });
+    byId('preset-json-header').addEventListener('click', () => {
+      const exists = state.headers.find(h => h.key.toLowerCase() === 'content-type');
+      if (exists) { exists.value = 'application/json'; exists.enabled = true; }
+      else state.headers.unshift({ enabled: true, key: 'Content-Type', value: 'application/json', desc: '' });
+      renderKvTable('headers-tbody', state.headers, updateBadges);
+      updateBadges();
+    });
+    byId('add-cookie-btn').addEventListener('click', () => {
+      state.cookies.push({ enabled: true, key: '', value: '', desc: '' });
+      renderKvTable('cookies-tbody', state.cookies, updateBadges);
+    });
+    byId('add-form-btn').addEventListener('click', () => {
+      state.formData.push({ enabled: true, key: '', value: '', desc: '', type: 'text' });
+      renderKvTable('form-tbody', state.formData, updateBadges, true);
+    });
+    byId('add-urlencoded-btn').addEventListener('click', () => {
+      state.urlEncoded.push({ enabled: true, key: '', value: '', desc: '' });
+      renderKvTable('urlencoded-tbody', state.urlEncoded, updateBadges);
+    });
+
+    // Auth 事件
+    byId('auth-type').addEventListener('change', e => { state.auth.type = e.target.value; renderAuthView(); });
+    byId('auth-token').addEventListener('input', e => { state.auth.token = e.target.value; });
+    byId('auth-user').addEventListener('input', e => { state.auth.username = e.target.value; });
+    byId('auth-pass').addEventListener('input', e => { state.auth.password = e.target.value; });
+    byId('auth-apikey-name').addEventListener('input', e => { state.auth.apiKeyName = e.target.value; });
+    byId('auth-apikey-val').addEventListener('input', e => { state.auth.apiKeyValue = e.target.value; });
+    byId('auth-apikey-in').addEventListener('change', e => { state.auth.apiKeyIn = e.target.value; });
+
+    // 设置事件
+    byId('set-timeout').addEventListener('change', e => { state.settings.timeoutMs = Number(e.target.value) || 30000; });
+    byId('set-credentials').addEventListener('change', e => { state.settings.credentials = e.target.value; });
+    byId('set-redirect').addEventListener('change', e => { state.settings.redirect = e.target.value; });
+    byId('set-proxy').addEventListener('input', e => { state.settings.proxyPrefix = e.target.value; });
+
+    // 响应模式 / 搜索 / 复制 / 下载
+    for (const btn of document.querySelectorAll('#res-view-modes .seg-btn')) {
+      btn.addEventListener('click', () => {
+        state.resMode = btn.dataset.resMode;
+        document.querySelectorAll('#res-view-modes .seg-btn').forEach(b => b.classList.toggle('active', b === btn));
+        renderResponseBody();
+      });
+    }
+    byId('res-format-select').addEventListener('change', e => {
+      state.resFormat = e.target.value;
+      renderResponseBody();
+    });
+    byId('res-search-toggle').addEventListener('click', () => {
+      const box = byId('res-search-box');
+      box.hidden = !box.hidden;
+      if (!box.hidden) byId('res-search-input').focus();
+      else {
+        state.searchKeyword = '';
+        byId('res-search-input').value = '';
+        renderResponseBody();
+      }
+    });
+    byId('res-search-input').addEventListener('input', e => {
+      state.searchKeyword = e.target.value;
+      renderResponseBody();
+    });
+    byId('res-copy-btn').addEventListener('click', () => {
+      if (!state.response) return showToast('暂无响应内容可复制');
+      copyText(state.response.text, '已复制响应内容');
+    });
+    byId('res-download-btn').addEventListener('click', () => {
+      if (!state.response) return showToast('暂无响应内容可下载');
+      const ext = state.resFormat === 'json' ? 'json' : state.resFormat === 'xml' ? 'xml' : 'txt';
+      const blob = new Blob([state.response.text], { type: state.response.contentType || 'text/plain;charset=utf-8' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `response.${ext}`;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    });
+
+    // 导入 cURL 弹窗事件
+    byId('curl-input').addEventListener('input', updateCurlDetectedBadge);
+    for (const btn of document.querySelectorAll('#curl-dialect-group .seg-btn')) {
+      btn.addEventListener('click', () => {
+        state.curlDialect = btn.dataset.dialect;
+        document.querySelectorAll('#curl-dialect-group .seg-btn').forEach(b => b.classList.toggle('active', b === btn));
+        updateCurlDetectedBadge();
+      });
+    }
+    byId('sample-bash-btn').addEventListener('click', () => {
+      byId('curl-input').value = `curl 'http://10.79.7.101:32216/lmdmapi/network/getProxyNetworkByIds' \\\n  -X POST \\\n  -H 'Content-Type: application/json' \\\n  -H 'Accept: application/json' \\\n  --data-raw '[1000117, 1000035, 1000138, 1000113, 1000109, 1000124]'`;
+      updateCurlDetectedBadge();
+    });
+    byId('sample-cmd-btn').addEventListener('click', () => {
+      byId('curl-input').value = `curl ^"http://10.79.7.101:32216/lmdmapi/network/getProxyNetworkByIds?env=uat^&debug=1^" ^\n  -X POST ^\n  -H ^"Content-Type: application/json^" ^\n  -H ^"Authorization: Bearer demo_token^" ^\n  --data-raw ^"^[1000117,1000035,1000138,1000113,1000109,1000124^]^"`;
+      updateCurlDetectedBadge();
+    });
+    byId('clear-curl-btn').addEventListener('click', () => {
+      byId('curl-input').value = '';
+      byId('curl-error').textContent = '';
+      updateCurlDetectedBadge();
+    });
+    byId('confirm-curl-btn').addEventListener('click', () => {
+      const raw = byId('curl-input').value;
+      try {
+        const parsed = ApiTesterCore.parseCurl(raw, { dialect: state.curlDialect });
+        applyParsedCurl(parsed);
+        byId('curl-modal').hidden = true;
+      } catch (err) {
+        byId('curl-error').textContent = err.message || 'cURL 解析失败';
+      }
+    });
+
+    // 生成代码弹窗 </>
+    function updateCodeModalOutput() {
+      byId('code-output').value = ApiTesterCore.generateCode(state, state.codeTarget);
+    }
+    byId('open-code-btn').addEventListener('click', () => {
+      updateCodeModalOutput();
+      byId('code-modal').hidden = false;
+    });
+    for (const btn of document.querySelectorAll('#code-target-group .seg-btn')) {
+      btn.addEventListener('click', () => {
+        state.codeTarget = btn.dataset.codeTarget;
+        document.querySelectorAll('#code-target-group .seg-btn').forEach(b => b.classList.toggle('active', b === btn));
+        updateCodeModalOutput();
+      });
+    }
+    byId('copy-code-btn').addEventListener('click', () => {
+      copyText(byId('code-output').value, '代码已复制');
+    });
+
+    // 关闭弹窗
+    for (const btn of document.querySelectorAll('[data-close-modal]')) {
+      btn.addEventListener('click', () => { byId(btn.dataset.closeModal).hidden = true; });
+    }
+    for (const backdrop of document.querySelectorAll('.modal-backdrop')) {
+      backdrop.addEventListener('click', e => {
+        if (e.target === backdrop) backdrop.hidden = true;
+      });
+    }
+
+    // 拖拽调整上下分栏高度
+    const resizer = byId('resizer');
+    const reqSec = byId('request-section');
+    const splitContainer = byId('split-container');
+    resizer.addEventListener('pointerdown', e => {
+      e.preventDefault();
+      resizer.classList.add('dragging');
+      resizer.setPointerCapture(e.pointerId);
+      const onMove = ev => {
+        const rect = splitContainer.getBoundingClientRect();
+        const offset = ev.clientY - rect.top;
+        const minTop = 150;
+        const maxTop = rect.height - 150;
+        if (offset >= minTop && offset <= maxTop) {
+          reqSec.style.height = `${offset}px`;
+        }
+      };
+      const onUp = () => {
+        resizer.classList.remove('dragging');
+        resizer.removeEventListener('pointermove', onMove);
+        resizer.removeEventListener('pointerup', onUp);
+      };
+      resizer.addEventListener('pointermove', onMove);
+      resizer.addEventListener('pointerup', onUp);
+    });
+
+    // 初始化
+    renderAllRequestState();
+    renderConsole();
+  </script>
+</body>
+</html>

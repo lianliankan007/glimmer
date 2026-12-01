@@ -1,12 +1,12 @@
 # 微光 · Glimmer
 
-供日常自用的浏览器工具箱，包含 JSON 格式化与结构查看、分表定位、照片裁剪和 SQL IN 条件生成。
+供日常自用的浏览器工具箱，包含 JSON 格式化与结构查看、分表定位、照片裁剪、SQL IN 条件生成和接口调试（类 Postman，支持导入 Bash / Windows CMD cURL）。
 
 在线入口：https://lianliankan007.github.io/glimmer/
 
 项目与 GitHub 仓库名称：`glimmer`；中文展示名称：微光。
 
-工具也可以通过首页地址片段直接打开：`#json`、`#sharding`、`#photo`、`#sql`。
+工具也可以通过首页地址片段直接打开：`#json`、`#sharding`、`#photo`、`#sql`、`#api`。
 
 ## 使用方式
 
@@ -22,10 +22,10 @@ GitHub Pages 使用 `master` 分支的根目录作为发布源。在仓库的 **
 
 Pages 网站公开可访问。处理工具输入时不上传内容，不代表仓库和发布文件具有私有访问控制。
 
-## 验证 SQL 转换规则
+## 验证测试
 
 安装 Node.js 后，在项目根目录执行：
 
 ```shell
-node --test tests/sql-helper.test.cjs
+node --test tests/sql-helper.test.cjs tests/api-tester.test.cjs
 ```
