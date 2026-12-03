@@ -287,6 +287,32 @@
     .btn-sm.danger:hover { background: #c24557; color: #fff; }
     .btn-sm.icon-only { width: 34px; padding: 0; }
     .btn-sm svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    .proxy-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      height: 36px;
+      padding: 0 10px;
+      border: 1px solid #dcdfe8;
+      border-radius: 8px;
+      background: #fafbfe;
+      color: #5c6278;
+      font-size: 12px;
+      font-weight: 600;
+      white-space: nowrap;
+    }
+    .proxy-pill:hover { border-color: #c5c2f8; color: var(--violet-dark); }
+    .proxy-pill .p-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #b0b5c7;
+      flex-shrink: 0;
+    }
+    .proxy-pill.on { border-color: #bfead8; background: #effbf5; color: #158057; }
+    .proxy-pill.on .p-dot { background: #16a34a; box-shadow: 0 0 0 3px rgba(22, 163, 74, .16); }
+    .proxy-pill.paused { border-color: #f6d8a8; background: #fffaf0; color: #b45309; }
+    .proxy-pill.paused .p-dot { background: #f59e0b; }
 
     /* 上下分栏容器 */
     .split-container {
@@ -1065,6 +1091,7 @@
         <button class="btn-sm" id="import-curl-btn" type="button" title="导入 Bash 或 Windows CMD cURL">导入 cURL</button>
         <button class="btn-sm" id="export-curl-btn" type="button" title="导出当前请求为 cURL (Bash / Windows CMD)">导出 cURL</button>
         <button class="btn-sm" id="save-btn" type="button" title="保存到本地接口列表">保存</button>
+        <button class="proxy-pill" id="proxy-pill-btn" type="button" title="点击切换本地代理或重新检测 local-server.cjs"><span class="p-dot"></span><span id="proxy-pill-text">检测代理...</span></button>
       </header>
 
       <div class="split-container" id="split-container">
@@ -1495,6 +1522,8 @@
       codeTarget: 'bash',
       codeSource: null,
       lastActualRequest: null,
+      localProxyBase: '',
+      useLocalProxy: false,
       drawerTab: 'saved',
       abortController: null,
       logs: []
@@ -1895,16 +1924,26 @@
         requestUrl = 'http://' + requestUrl;
       }
       const proxyPrefix = (state.settings.proxyPrefix || '').trim();
-      const fetchUrl = proxyPrefix ? proxyPrefix + requestUrl : requestUrl;
+      const usingLocalProxy = !proxyPrefix && state.useLocalProxy && !!state.localProxyBase;
+      const fetchUrl = proxyPrefix
+        ? proxyPrefix + requestUrl
+        : usingLocalProxy
+          ? `${state.localProxyBase}/__proxy?url=${encodeURIComponent(requestUrl)}`
+          : requestUrl;
 
       // 填充「实际请求」面板并保存本次实际请求快照供导出 cURL
       state.lastActualRequest = snapshotForStore('实际请求');
-      const actualLines = [`${snap.method} ${fetchUrl}`];
-      if (proxyPrefix) actualLines.push(`# Target URL: ${requestUrl}`);
+      const actualLines = [`${snap.method} ${requestUrl}`];
+      if (usingLocalProxy) actualLines.push(`# 经由本地代理转发: ${state.localProxyBase}/__proxy`);
+      else if (proxyPrefix) actualLines.push(`# 经由自定义代理: ${fetchUrl}`);
       actualLines.push('');
       actualLines.push('--- Headers ---');
       for (const h of snap.headers) actualLines.push(`${h.key}: ${h.value}`);
-      if (snap.cookieHeader) actualLines.push(`Cookie: ${snap.cookieHeader}  (浏览器 fetch 受安全策略限制可能无法手动写入)`);
+      if (snap.cookieHeader) {
+        actualLines.push(usingLocalProxy
+          ? `Cookie: ${snap.cookieHeader}  (已通过本地代理真实透传)`
+          : `Cookie: ${snap.cookieHeader}  (浏览器直连受安全策略限制可能无法手动写入)`);
+      }
       if (snap.bodyPreview) {
         actualLines.push('');
         actualLines.push('--- Body ---');
@@ -1922,6 +1961,11 @@
         } catch {
           addLog('WARN', `浏览器忽略了受限请求头: ${h.key}`);
         }
+      }
+      const timeoutMs = Number(state.settings.timeoutMs) || 30000;
+      if (usingLocalProxy) {
+        fetchHeaders.set('X-Glimmer-Timeout', String(timeoutMs));
+        if (snap.cookieHeader) fetchHeaders.set('X-Glimmer-Cookie', snap.cookieHeader);
       }
 
       let body = undefined;
@@ -1947,13 +1991,12 @@
 
       const controller = new AbortController();
       state.abortController = controller;
-      const timeoutMs = Number(state.settings.timeoutMs) || 30000;
       const timer = setTimeout(() => controller.abort('timeout'), timeoutMs);
 
       setSendingUI(true);
       byId('res-empty').hidden = true;
       byId('res-error-card').hidden = true;
-      addLog('INFO', `发送 ${snap.method} ${fetchUrl}`);
+      addLog('INFO', `发送 ${snap.method} ${requestUrl}${usingLocalProxy ? ' (本地代理)' : ''}`);
       saveToHistory(snap);
 
       const start = performance.now();
@@ -1962,7 +2005,7 @@
           method: snap.method,
           headers: fetchHeaders,
           body,
-          credentials: state.settings.credentials || 'same-origin',
+          credentials: usingLocalProxy ? 'omit' : (state.settings.credentials || 'same-origin'),
           redirect: state.settings.redirect || 'follow',
           signal: controller.signal
         });
@@ -1972,8 +2015,16 @@
         const headersArr = [];
         const cookiesArr = [];
         res.headers.forEach((v, k) => {
+          const lower = k.toLowerCase();
+          if (lower === 'x-glimmer-set-cookie') {
+            try {
+              const arr = JSON.parse(v);
+              if (Array.isArray(arr)) cookiesArr.push(...arr);
+            } catch { /* ignore */ }
+            return;
+          }
           headersArr.push({ key: k, value: v });
-          if (k.toLowerCase() === 'set-cookie') cookiesArr.push(v);
+          if (lower === 'set-cookie') cookiesArr.push(v);
         });
 
         const buf = await res.arrayBuffer();
@@ -2187,14 +2238,81 @@
           <li><strong>CORS 跨域限制</strong>：目标接口未返回 <code>Access-Control-Allow-Origin</code> 响应头。</li>
           <li><strong>网络或端口不可达</strong>：目标服务未启动、内网 VPN 未连接或超时。</li>
         </ul>
+        <div style="margin:8px 0 10px;padding:8px 10px;border-radius:8px;background:#fff;border:1px solid #f4d3d9;color:#474d64;font-size:12px;">
+          <strong>解决方法（推荐）</strong>：在项目根目录运行 <code>node local-server.cjs</code> 启动本地代理，即可绕过浏览器 CORS 与混合内容限制直接请求内网接口。
+        </div>
         <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button class="btn-sm primary" type="button" id="err-retry-proxy">${state.localProxyBase && !state.useLocalProxy ? '启用本地代理并重试' : '检测本地代理并重试'}</button>
           <button class="btn-sm" type="button" id="err-copy-bash">复制为 cURL (Bash)</button>
           <button class="btn-sm" type="button" id="err-copy-cmd">复制为 cURL (Windows CMD)</button>
         </div>
       `;
       card.hidden = false;
+      byId('err-retry-proxy').addEventListener('click', async () => {
+        const ok = await detectLocalProxy(true);
+        if (ok) {
+          state.useLocalProxy = true;
+          updateProxyPill();
+          sendRequest();
+        } else {
+          showToast('未检测到本地代理，请先运行 node local-server.cjs');
+        }
+      });
       byId('err-copy-bash').addEventListener('click', () => copyText(ApiTesterCore.generateCode(state, 'bash'), '已复制 cURL (Bash)'));
       byId('err-copy-cmd').addEventListener('click', () => copyText(ApiTesterCore.generateCode(state, 'cmd'), '已复制 cURL (Windows CMD)'));
+    }
+
+    /* -------------------- 本地代理自动探测 -------------------- */
+    function updateProxyPill() {
+      const btn = byId('proxy-pill-btn');
+      const txt = byId('proxy-pill-text');
+      if (state.localProxyBase && state.useLocalProxy) {
+        btn.className = 'proxy-pill on';
+        txt.textContent = '本地代理';
+        btn.title = `已连接本地代理 (${state.localProxyBase})，可绕过 CORS/混合内容并透传 Cookie；点击切换为浏览器直连`;
+      } else if (state.localProxyBase && !state.useLocalProxy) {
+        btn.className = 'proxy-pill paused';
+        txt.textContent = '直连模式';
+        btn.title = `本地代理可用 (${state.localProxyBase}) 但当前已关闭；点击开启本地代理`;
+      } else {
+        btn.className = 'proxy-pill';
+        txt.textContent = '浏览器直连';
+        btn.title = '未检测到本地代理；在项目目录运行 node local-server.cjs 后点击此处重连';
+      }
+    }
+
+    async function detectLocalProxy(verbose = false) {
+      const candidates = [];
+      if (/^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?$/i.test(location.origin)) {
+        candidates.push(location.origin);
+      }
+      if (!candidates.includes('http://127.0.0.1:8765')) {
+        candidates.push('http://127.0.0.1:8765');
+      }
+
+      for (const base of candidates) {
+        try {
+          const ctrl = new AbortController();
+          const t = setTimeout(() => ctrl.abort(), 1200);
+          const res = await fetch(`${base}/__proxy/health`, { signal: ctrl.signal, cache: 'no-store' });
+          clearTimeout(t);
+          if (res.ok) {
+            const data = await res.json();
+            if (data && data.ok && data.service === 'glimmer-local-proxy') {
+              state.localProxyBase = base;
+              state.useLocalProxy = true;
+              updateProxyPill();
+              addLog('OK', `已自动连接本地代理 ${base}（可直调内网 HTTP 接口并解除 CORS 限制）`);
+              if (verbose) showToast(`已连接本地代理 (${base})`);
+              return true;
+            }
+          }
+        } catch { /* 继续尝试下一个候选 */ }
+      }
+      state.localProxyBase = '';
+      state.useLocalProxy = false;
+      updateProxyPill();
+      return false;
     }
 
     /* -------------------- 本地保存与历史记录 -------------------- */
@@ -2627,9 +2745,22 @@
       resizer.addEventListener('pointerup', onUp);
     });
 
+    // 代理状态徽标点击事件
+    byId('proxy-pill-btn').addEventListener('click', async () => {
+      if (state.localProxyBase) {
+        state.useLocalProxy = !state.useLocalProxy;
+        updateProxyPill();
+        showToast(state.useLocalProxy ? '已开启本地代理转发' : '已切换为浏览器直连');
+      } else {
+        const ok = await detectLocalProxy(true);
+        if (!ok) showToast('未检测到本地代理，请在项目目录运行：node local-server.cjs');
+      }
+    });
+
     // 初始化
     renderAllRequestState();
     renderConsole();
+    detectLocalProxy();
   </script>
 </body>
 </html>
